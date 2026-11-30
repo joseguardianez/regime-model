@@ -1,0 +1,173 @@
+{
+  "date": "2026-11-30",
+  "regime": "Deflation",
+  "scores": {
+    "Disinflation": 0.242,
+    "Reflation": 0.453,
+    "Stagflation": 0.316,
+    "Deflation": 0.6
+  },
+  "gex_bn": 3.26,
+  "gex_date": "2026-11-27",
+  "gamma": "positive",
+  "vix_vs_vix3m_5d": 1.026,
+  "fear": true,
+  "macro_quad": "Reflation",
+  "macro_source": "saved copy",
+  "upcoming_expirations": [
+    {
+      "date": "2026-12-16",
+      "event": "VIX expiration"
+    },
+    {
+      "date": "2026-12-18",
+      "event": "Quad witching"
+    },
+    {
+      "date": "2027-01-15",
+      "event": "Monthly options expiration"
+    },
+    {
+      "date": "2027-01-20",
+      "event": "VIX expiration"
+    },
+    {
+      "date": "2027-02-17",
+      "event": "VIX expiration"
+    },
+    {
+      "date": "2027-02-19",
+      "event": "Monthly options expiration"
+    }
+  ],
+  "holdings": {
+    "Four buckets, equal weight": {
+      "buckets": {
+        "Disinflation": [
+          "AMZN",
+          "META",
+          "PANW",
+          "XLY",
+          "TSLA"
+        ],
+        "Reflation": [
+          "JILL",
+          "XLF",
+          "PWR",
+          "CCLD",
+          "XLV"
+        ],
+        "Stagflation": [
+          "CVX",
+          "XLE",
+          "DBC",
+          "XOM",
+          "YTRA"
+        ],
+        "Deflation": [
+          "XLP",
+          "PG",
+          "LNTH",
+          "JNJ",
+          "GLD"
+        ]
+      },
+      "invested": 1.0
+    },
+    "Four buckets + gamma cut": {
+      "buckets": {
+        "Disinflation": [
+          "AMZN",
+          "META",
+          "PANW",
+          "XLY",
+          "TSLA"
+        ],
+        "Reflation": [
+          "JILL",
+          "XLF",
+          "PWR",
+          "CCLD",
+          "XLV"
+        ],
+        "Stagflation": [
+          "CVX",
+          "XLE",
+          "DBC",
+          "XOM",
+          "YTRA"
+        ],
+        "Deflation": [
+          "XLP",
+          "PG",
+          "LNTH",
+          "JNJ",
+          "GLD"
+        ]
+      },
+      "invested": 1.0
+    },
+    "Four buckets + vol target": {
+      "buckets": {
+        "Disinflation": [
+          "AMZN",
+          "META",
+          "PANW",
+          "XLY",
+          "TSLA"
+        ],
+        "Reflation": [
+          "JILL",
+          "XLF",
+          "PWR",
+          "CCLD",
+          "XLV"
+        ],
+        "Stagflation": [
+          "CVX",
+          "XLE",
+          "DBC",
+          "XOM",
+          "YTRA"
+        ],
+        "Deflation": [
+          "XLP",
+          "PG",
+          "LNTH",
+          "JNJ",
+          "GLD"
+        ]
+      },
+      "invested": 0.665972652332635
+    },
+    "Lab's optimized pick": {
+      "buckets": {
+        "Disinflation": [
+          "AMZN",
+          "META",
+          "PANW",
+          "XLY",
+          "TSLA"
+        ],
+        "Deflation": [
+          "XLP",
+          "PG",
+          "LNTH",
+          "JNJ",
+          "GLD"
+        ]
+      },
+      "invested": 1.0
+    }
+  },
+  "tracker": {
+    "Four buckets, equal weight": 10000.0,
+    "Four buckets + gamma cut": 10000.0,
+    "Four buckets + vol target": 10000.0,
+    "Lab's optimized pick": 10000.0,
+    "Buy & hold QQQ": 10000.0,
+    "Buy & hold SPY": 10000.0
+  },
+  "notes": [],
+  "expirations_alerted": []
+}

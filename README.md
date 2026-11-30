@@ -35,7 +35,8 @@ This project estimates which economic regime the market is pricing in, from the 
 11. **Check the Warning signals tab.** Click **Warning signals** at the top of the page to see market indicators that may move before stocks do (details below).
 12. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
 13. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
-14. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, and an optimizer that tests 120+ improved versions of the model (details below).
+14. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, and a machine-learning version (details below).
+15. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
 
 ---
 
@@ -96,9 +97,35 @@ Research aimed at making the model better. The code is in `lab.py`.
 - **Bucket sources:** your 20 stocks; sector ETFs (Disinflation: XLK, XLY, SMH, IWF; Reflation: XLE, XLB, XLI, XLF; Stagflation: GLD, XLU, TIP, DBC; Deflation: TLT, XLP, XLV, UUP); or **walk-forward picks**, where every January getETF re-ranks your stocks and the ETFs using only the previous 5 years and keeps the 5 names that fit each quad best.
 - **Scoring:** the original BUY/SELL votes; **relative strength** (each bucket's 10, 20, 40 or 60-day return minus the average of all four buckets); or the GDP/CPI quad.
 - **Smoothing** of 1, 5, 10 or 20 days, holding the top 1 or top 2 buckets.
-- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; fully invested when VIX is above VIX3M.
+- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; **volatility targeting** (invest 15% ÷ the portfolio's annualized volatility over the past 20 days, never more than 100%); fully invested when VIX is above VIX3M.
 
-The best version is chosen using **2010-2018 only** and then graded on **2019 onward**, years it never saw. By default the winner can only come from the sector ETFs or the walk-forward picks: your 20 stocks were chosen with data that includes the test years, so they're shown for comparison but can't win unless you switch **Pick the winner from** to include them. If FRED can't be reached from the server, the GDP/CPI quad uses the saved copy in `macro_data.csv`. The tab shows that version against buy & hold QQQ and SPY and holding all 4 buckets equally, all 120+ versions with their before and after results, how well the 2010-2018 ranking predicted the 2019+ ranking, a luck test, this year's walk-forward buckets, and **today's pick**: which buckets and tickers the optimized model holds now and how much is invested.
+The best version is chosen using **2010-2018 only** and then graded on **2019 onward**, years it never saw. By default the winner can only come from the sector ETFs or the walk-forward picks: your 20 stocks were chosen with data that includes the test years, so they're shown for comparison but can't win unless you switch **Pick the winner from** to include them. If FRED can't be reached from the server, the GDP/CPI quad uses the saved copy in `macro_data.csv`. The tab shows that version against buy & hold QQQ and SPY and holding all 4 buckets equally, all 120+ versions with their before and after results, how well the 2010-2018 ranking predicted the 2019+ ranking, a luck test, this year's walk-forward buckets, and **today's pick**: which buckets and tickers the optimized model holds now and how much is invested. It also tests **the simple version**, holding all four buckets equally, with and without the gamma cut and volatility targeting. Nothing there is chosen by the optimizer, so its 2019+ numbers aren't inflated by picking the best of many.
+
+**5. Machine-learning version.** Click **Train and test the model** (about a minute the first time). A gradient-boosting model from scikit-learn predicts which bucket will beat the other three over the next 21 trading days. It uses only what was known each day: relative strength over 10, 20 and 60 days, 20-day volatility, the share of BUY votes, VIX vs VIX3M, dealer gamma (from the day before) and the GDP/CPI quad. It's walk-forward: every January it's retrained on earlier years only, leaving a one-month gap so no answer leaks into training, then it holds the 2 buckets it likes best (5-day average of its predictions) for that year. It runs on the walk-forward buckets and on the sector ETFs, never on your current 20 stocks, so there's no hindsight. The tab shows its results for 2013-2018 and 2019+ against holding all four buckets and QQQ, a luck test, and how well its predictions lined up with what happened each year.
+
+## Tracker tab
+
+**Paper trading.** On Nov 30, 2026 four portfolios were locked, each starting with $10,000 at that day's close. Their rules never change, so this is the one test nothing can be fitted to:
+
+| Portfolio | Rules |
+|---|---|
+| Four buckets, equal weight | All 4 walk-forward buckets at 25% each |
+| Four buckets + gamma cut | Same, but half in cash the day after dealer gamma is negative |
+| Four buckets + vol target | Same, but invest less when it has been swinging more than 15% a year |
+| Lab's optimized pick | Walk-forward buckets, 60-day relative strength, 10-day smoothing, top 2 buckets, plus Macro check and Fear buy |
+
+Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after each signal and pay 5 basis points; cash earns the T-bill rate. The tab shows the growth of $10,000, each portfolio's return and worst drop, what each one holds now, and the latest readings (regime, dealer gamma, VIX vs VIX3M, GDP/CPI quad and upcoming expirations).
+
+**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions runs `daily.py` (set up in `.github/workflows/daily.yml`). It refreshes `macro_data.csv` from FRED, updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow**.
+
+**Alerts.** The job opens a GitHub issue labeled `alert` when:
+- the Regime Winner flips;
+- dealer gamma turns negative or positive;
+- VIX's 5-day average crosses above or below VIX3M;
+- the GDP/CPI quad or the Lab's optimized pick changes;
+- an options or VIX expiration is 1 or 2 business days away.
+
+GitHub emails you about new issues in your repo. To get them on your phone, install the GitHub app and turn on notifications. Older alerts are closed automatically when a new one opens. If you don't get emails, open the repo, click **Watch → All Activity**, and check that email is turned on in [your notification settings](https://github.com/settings/notifications).
 
 ---
 
@@ -164,9 +191,9 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 ### Ideas to improve it
 - Compare each stock's vote to its own normal buy rate, because Disinflation stocks vote buy more often (about 52% of days versus 39% for Stagflation).
 - Shorten the 19-day average, or use an exponential average, to cut the lag.
-- Re-run getETF every year on a rolling 5-year window.
+- Re-run getETF every year on a rolling 5-year window (now in the Lab as walk-forward picks).
 - Add more stocks or sector ETFs to each bucket so no single stock can swing a regime.
-- Add macro data such as CPI and the yield curve, and backtest a trading rule.
+- Add macro data such as CPI and the yield curve, and backtest a trading rule (now in the Lab and the Backtest tab).
 
 ---
 
@@ -176,7 +203,11 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 |---|---|
 | `streamlit_app.py` | The website. Streamlit runs this file. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
-| `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. |
+| `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
+| `daily.py` | The daily job: refreshes the economic data, updates the paper tracker and writes alerts. |
+| `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening. |
+| `tracker.csv` | Growth of $10,000 for each paper portfolio since Nov 30, 2026 (written by the daily job). |
+| `status.json` | The latest readings and holdings (written by the daily job). |
 | `regime_model.py` | The same model as a script for Colab or your computer. It saves a CSV and charts and prints the lag test. |
 | `colab_quickstart.ipynb` | A Google Colab notebook that downloads `regime_model.py` from this repo and runs it. |
 | `requirements.txt` | Python packages the website installs. |

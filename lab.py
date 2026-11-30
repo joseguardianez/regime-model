@@ -40,6 +40,47 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
                     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
 
 
+# Macro quad calendar from ETF_Bucketing.xlsm: "month the quad starts:quad", in order.
+# Used by the Add tickers tab to rank a stock the same way getETF does.
+QUAD_RUNS = (
+    "2005-01:4;2005-02:3;2005-05:4;2005-06:1;2005-07:2;2005-08:3;2005-10:1;2006-01:2;2006-02:"
+    "4;2006-04:3;2006-07:4;2006-08:1;2006-11:2;2007-01:1;2007-02:3;2007-04:1;2007-05:2;2007-0"
+    "6:1;2007-07:4;2007-09:3;2007-12:4;2008-01:3;2008-02:4;2008-05:3;2008-08:4;2009-02:3;2009"
+    "-03:1;2009-08:2;2010-01:1;2010-03:2;2010-04:4;2010-07:3;2010-08:4;2010-09:1;2010-10:2;20"
+    "10-11:1;2010-12:2;2011-03:3;2011-10:1;2012-04:4;2012-08:2;2012-11:4;2013-01:1;2013-02:2;"
+    "2013-03:1;2013-05:2;2013-08:1;2013-09:4;2013-11:2;2014-01:3;2014-02:1;2014-03:2;2014-06:"
+    "1;2015-01:4;2015-02:3;2015-04:4;2015-05:3;2015-09:4;2015-10:3;2016-01:2;2016-02:1;2016-0"
+    "3:2;2016-05:1;2016-06:2;2016-07:4;2016-08:3;2016-09:2;2016-11:1;2016-12:2;2017-03:4;2017"
+    "-06:1;2017-07:2;2017-10:1;2017-11:2;2017-12:1;2018-02:2;2018-04:3;2018-06:2;2018-07:3;20"
+    "18-08:1;2018-09:4;2018-10:3;2018-11:4;2019-03:3;2019-05:4;2019-07:3;2019-08:4;2019-10:2;"
+    "2020-02:4;2020-05:1;2020-06:2;2020-10:1;2020-12:2;2021-05:3;2021-07:4;2021-09:3;2022-04:"
+    "4;2022-05:3;2022-07:4;2023-01:1;2023-02:4;2023-05:1;2023-07:2;2023-09:4;2023-12:2;2024-0"
+    "1:1;2024-02:2;2024-04:4;2024-09:1;2024-10:2;2025-02:4;2025-05:3;2025-06:2;2025-09:3;2025"
+    "-10:4;2026-01:1;2026-02:2;2026-03:4;2026-04:1;2026-05:2;2026-07:1;2026-08:2;2026-11:1;20"
+    "27-01:2"
+)
+QUAD_START = "2005-01-03"
+
+
+def quad_for_dates(index):
+    """Macro quad (1-4) for each date, from the ETF_Bucketing calendar."""
+    runs = [s.split(":") for s in QUAD_RUNS.split(";")]
+    starts = np.array([m for m, _ in runs])
+    quads = np.array([int(q) for _, q in runs])
+    months = np.array(pd.DatetimeIndex(index).strftime("%Y-%m"))
+    pos = np.searchsorted(starts, months, side="right") - 1
+    return pd.Series(np.where(pos >= 0, quads[pos.clip(0)], 0), index=index)
+
+
+def yield_pct(s):
+    """Yahoo has quoted some yield indices x10 in the past; bring them back to percent."""
+    return s / 10 if s.dropna().median() > 20 else s
+
+
+def tbill_daily(irx, index):
+    """Daily return of cash from the 3-month T-bill yield (^IRX)."""
+    return (yield_pct(irx).reindex(index).ffill() / 100 / 252).fillna(0)
+
 # ----------------------------------------------------------------------------------
 # Options expiration calendar
 # ----------------------------------------------------------------------------------
@@ -349,11 +390,17 @@ OVERLAYS = {
     "Gamma cut": "Half invested when dealer gamma (GEX) was negative the day before",
     "Expiration cut": "Half invested in the week after monthly options expiration",
     "Macro check": "Half invested when the GDP/CPI quad isn't one of the buckets held",
+    "Vol target": "Invest less when the holdings have been swinging more than 15% a year "
+                  "(past 20 days), never more than 100%",
     "Fear buy": "Fully invested whenever VIX is above VIX3M (5-day average), overriding cuts",
 }
+VOL_TARGET = 0.15
+OVERLAY_NEEDS = {"Gamma cut": "gex", "Expiration cut": "week_after", "Macro check": "macro",
+                 "Vol target": None, "Fear buy": "vix_ratio"}
 
 
-def exposure_series(index, weights, on, extras):
+def exposure_series(index, weights, on, extras, bucket_ret=None):
+    """How much to have invested each day (0 to 1), decided at that day's close."""
     e = pd.Series(1.0, index=index)
     if "Gamma cut" in on and extras.get("gex") is not None:
         g = extras["gex"].reindex(index).ffill().shift(1)
@@ -369,6 +416,10 @@ def exposure_series(index, weights, on, extras):
         rows = np.flatnonzero(has_q)
         held[rows] = w[rows, q[rows].astype(int) - 1] > 0
         e = e.where(~pd.Series(has_q & ~held, index=index), e * 0.5)
+    if "Vol target" in on and bucket_ret is not None:
+        held = (weights.reindex(index).shift(1) * bucket_ret.reindex(index).fillna(0))
+        vol = held.sum(axis=1, min_count=1).rolling(20).std() * np.sqrt(252)
+        e = e * (VOL_TARGET / vol).clip(upper=1).fillna(1)
     if "Fear buy" in on and extras.get("vix_ratio") is not None:
         fear = extras["vix_ratio"].reindex(index).rolling(5).mean() > 1
         e = e.where(~fear, 1.0)
@@ -447,12 +498,11 @@ def run_optimizer(prices, votes, quad, own_buckets, cash_ret, extras, start="201
 
     # Stage 2: extra filters
     available = [o for o in OVERLAYS
-                 if extras.get({"Gamma cut": "gex", "Expiration cut": "week_after",
-                                "Macro check": "macro", "Fear buy": "vix_ratio"}[o]) is not None]
+                 if OVERLAY_NEEDS[o] is None or extras.get(OVERLAY_NEEDS[o]) is not None]
     orows, oser = [], {}
     for k in range(0, len(available) + 1):
         for combo in itertools.combinations(available, k):
-            e = exposure_series(full_index, w_best, set(combo), extras)
+            e = exposure_series(full_index, w_best, set(combo), extras, bucket_rets[src_best])
             r = rotation_returns(w_best, bucket_rets[src_best], cash, e, delay, cost).loc[start:]
             tr, te = stats(r.loc[train], cash), stats(r.loc[test], cash)
             label = " + ".join(combo) if combo else "None"
@@ -480,6 +530,25 @@ def run_optimizer(prices, votes, quad, own_buckets, cash_ret, extras, start="201
         summary.append({"Strategy": col, "2010-2018 per year": tr["Per year"],
                         "2010-2018 Sharpe": tr["Sharpe"], "2019+ per year": te["Per year"],
                         "2019+ Sharpe": te["Sharpe"], "2019+ worst drop": te["Worst drop"]})
+
+    # The simple portfolio: all four buckets equally, with and without each filter
+    simple = []
+    for src_name in ("Walk-forward picks", "Sector ETFs"):
+        w_eq = pd.DataFrame(0.25, index=full_index, columns=REGIMES)
+        for label, on in (("None", set()), ("Gamma cut", {"Gamma cut"}),
+                          ("Vol target", {"Vol target"}),
+                          ("Gamma cut + Vol target", {"Gamma cut", "Vol target"})):
+            if any(OVERLAY_NEEDS[o] and extras.get(OVERLAY_NEEDS[o]) is None for o in on):
+                continue
+            e = exposure_series(full_index, w_eq, on, extras, bucket_rets[src_name])
+            r = rotation_returns(w_eq, bucket_rets[src_name], cash, e, delay, cost).loc[start:]
+            tr, te = stats(r.loc[train], cash), stats(r.loc[test], cash)
+            simple.append({"Portfolio": f"All 4 buckets equally ({src_name})",
+                           "Extra filters": label, "2010-2018 per year": tr["Per year"],
+                           "2010-2018 Sharpe": tr["Sharpe"], "2019+ per year": te["Per year"],
+                           "2019+ Sharpe": te["Sharpe"], "2019+ worst drop": te["Worst drop"],
+                           "Average invested": e.loc[start:].mean()})
+    simple = pd.DataFrame(simple)
 
     # How each bucket source did overall, against buy & hold QQQ on the unseen years
     qqq_test = stats(rets_all["QQQ"].loc[test], cash)["Sharpe"] if "QQQ" in prices else np.nan
@@ -518,4 +587,176 @@ def run_optimizer(prices, votes, quad, own_buckets, cash_ret, extras, start="201
     return {"core": core, "rho": rho, "overlays": over, "summary": pd.DataFrame(summary),
             "curves": curves, "test_start": test_start, "luck": luck, "today": today,
             "walk_forward": wf, "best_source": src_best, "by_source": by_source,
-            "qqq_test_sharpe": qqq_test}
+            "qqq_test_sharpe": qqq_test, "simple": simple}
+
+
+# ----------------------------------------------------------------------------------
+# Paper-trading tracker: rules locked on Nov 30, 2026, results only from after that close
+# ----------------------------------------------------------------------------------
+TRACK_START = "2026-11-30"
+TRACKED = {
+    "Four buckets, equal weight": "All 4 walk-forward buckets at 25% each",
+    "Four buckets + gamma cut": "Same, but half in cash the day after dealer gamma is negative",
+    "Four buckets + vol target": "Same, but invest less when it has been swinging more than 15% "
+                                 "a year",
+    "Lab's optimized pick": "Walk-forward picks, relative strength 60d, smooth 10d, top 2 "
+                            "buckets + Macro check + Fear buy",
+}
+
+
+def candidates_for(own_buckets, prices):
+    names = sorted(set(t for v in own_buckets.values() for t in v) |
+                   set(t for v in ETF_BUCKETS.values() for t in v))
+    return [t for t in names if t in prices.columns]
+
+
+def paper_tracker(prices, quad, own_buckets, cash_ret, extras, start=TRACK_START, cost=0.0005):
+    """Growth of $10,000 for each tracked portfolio from the close of `start`, plus what each
+    one holds now. The rules never change after `start`, so this is a true out-of-sample test."""
+    index = prices.index
+    wf = walk_forward_buckets(prices[candidates_for(own_buckets, prices)], quad,
+                              range(2010, index[-1].year + 1))
+    rets = prices.pct_change(fill_method=None)
+    br = bucket_matrix(rets, wf, index)
+    cash = cash_ret.reindex(index).fillna(0)
+    w_eq = pd.DataFrame(0.25, index=index, columns=REGIMES)
+    score = score_matrix("rs", None, prices, wf, index, 60, 10)
+    w_opt = top_weights(score, 2)
+    plans = {"Four buckets, equal weight": (w_eq, set()),
+             "Four buckets + gamma cut": (w_eq, {"Gamma cut"}),
+             "Four buckets + vol target": (w_eq, {"Vol target"}),
+             "Lab's optimized pick": (w_opt, {"Macro check", "Fear buy"})}
+    daily, holdings = {}, {}
+    mem = members_on(wf, index[-1].year)
+    for name, (w, on) in plans.items():
+        e = exposure_series(index, w, on, extras, br)
+        daily[name] = rotation_returns(w, br, cash, e, 1, cost)
+        last_w = w.dropna(how="all").iloc[-1]
+        holdings[name] = {"buckets": {r: mem.get(r, []) for r in REGIMES if last_w[r] > 0},
+                          "invested": float(e.dropna().iloc[-1])}
+    for b in BENCHMARKS:
+        if b in prices.columns:
+            daily[f"Buy & hold {b}"] = rets[b]
+    daily = pd.DataFrame(daily).loc[start:].fillna(0)
+    if len(daily) and daily.index[0] == pd.Timestamp(start):
+        daily.iloc[0] = 0.0                       # we start at the close of `start`
+    nav = 10000 * (1 + daily).cumprod()
+    return nav, holdings, wf
+
+
+# ----------------------------------------------------------------------------------
+# Machine-learning version (walk-forward: retrained every January on past data only)
+# ----------------------------------------------------------------------------------
+ML_FEATURES = ["rs10", "rs20", "rs60", "vol20", "votes", "votes19", "vix_ratio", "gex",
+               "macro_1", "macro_2", "macro_3", "macro_4", "bucket_1", "bucket_2",
+               "bucket_3", "bucket_4"]
+
+
+def ml_panel(prices, votes, source, index, extras, horizon=21):
+    """One row per (day, bucket): what was known that day, and how the bucket did over the
+    next `horizon` trading days compared with the other three (the thing to predict)."""
+    rets = prices.pct_change(fill_method=None)
+    br = bucket_matrix(rets, source, index)
+    per_bucket = {}
+    for lb in (10, 20, 60):
+        b = bucket_matrix(prices / prices.shift(lb) - 1, source, index)
+        per_bucket[f"rs{lb}"] = b.sub(b.mean(axis=1), axis=0)
+    per_bucket["vol20"] = br.rolling(20).std() * np.sqrt(252)
+    v = bucket_matrix(votes, source, index)
+    per_bucket["votes"], per_bucket["votes19"] = v, v.rolling(19).mean()
+    fwd = np.log1p(br.fillna(0)).rolling(horizon).sum().shift(-horizon)
+    fwd = fwd.where(br.notna().rolling(horizon).sum().shift(-horizon) >= horizon * 0.8)
+    per_bucket["target"] = fwd.sub(fwd.mean(axis=1), axis=0)
+    market = pd.DataFrame(index=index)
+    market["vix_ratio"] = (extras["vix_ratio"].reindex(index).rolling(5).mean()
+                           if extras.get("vix_ratio") is not None else np.nan)
+    market["gex"] = (extras["gex"].reindex(index).ffill().shift(1) / 1e9
+                     if extras.get("gex") is not None else np.nan)
+    mq = extras["macro"].reindex(index) if extras.get("macro") is not None else \
+        pd.Series(np.nan, index=index)
+    for q in (1, 2, 3, 4):
+        market[f"macro_{q}"] = (mq == q).astype(float).where(mq.notna())
+    rows = []
+    for i, r in enumerate(REGIMES):
+        df = pd.DataFrame({k: per_bucket[k][r] for k in per_bucket}, index=index)
+        df = df.join(market)
+        for j in range(4):
+            df[f"bucket_{j + 1}"] = float(i == j)
+        df["date"], df["bucket"] = index, r
+        rows.append(df)
+    return pd.concat(rows, ignore_index=True), br
+
+
+def run_ml(prices, votes, quad, own_buckets, cash_ret, extras, first_year=2013,
+           horizon=21, top_n=2, smooth=5, delay=1, cost=0.0005, train_end="2018-12-31",
+           seed=0):
+    """For each bucket source, train a gradient-boosting model every January on all earlier
+    years (leaving a one-month gap so no answer leaks in), predict that year, and hold the
+    top_n buckets it likes best. Every prediction is out of sample."""
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    index = prices.index
+    wf = walk_forward_buckets(prices[candidates_for(own_buckets, prices)], quad,
+                              range(2010, index[-1].year + 1))
+    sources = {"Walk-forward picks": (wf, "2010-01-01"), "Sector ETFs": (ETF_BUCKETS, "2006-01-01")}
+    cash = cash_ret.reindex(index).fillna(0)
+    start = f"{first_year}-01-01"
+    test_start = (pd.Timestamp(train_end) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    results, curves, ic_rows, picks, luck = [], {}, [], {}, {}
+    for src, (source, data_from) in sources.items():
+        panel, br = ml_panel(prices, votes, source, index, extras, horizon)
+        panel = panel[panel["date"] >= data_from]
+        preds = pd.DataFrame(np.nan, index=index, columns=REGIMES)
+        for y in range(first_year, index[-1].year + 1):
+            cut = index.searchsorted(pd.Timestamp(f"{y}-01-01"))
+            if cut <= horizon:
+                continue
+            last_train_day = index[cut - horizon]
+            tr = panel[(panel["date"] < last_train_day) & panel["target"].notna()]
+            te = panel[panel["date"].dt.year == y]
+            if len(tr) < 2000 or te.empty:
+                continue
+            model = HistGradientBoostingRegressor(max_iter=200, learning_rate=0.05,
+                                                  max_leaf_nodes=15, min_samples_leaf=200,
+                                                  l2_regularization=1.0, random_state=seed)
+            model.fit(tr[ML_FEATURES], tr["target"])
+            te = te.assign(pred=model.predict(te[ML_FEATURES]))
+            wide = te.pivot(index="date", columns="bucket", values="pred")
+            preds.loc[wide.index, wide.columns] = wide.to_numpy()
+            # how well the predictions lined up with what actually happened (per day, across buckets)
+            real = te.pivot(index="date", columns="bucket", values="target")
+            ic = wide.T.corrwith(real.T).dropna() if len(real.dropna()) else pd.Series(dtype=float)
+            ic_rows.append({"Source": src, "Year": y, "Avg daily correlation": ic.mean()})
+        score = preds.rolling(smooth, min_periods=1).mean()
+        w = top_weights(score, top_n)
+        r = rotation_returns(w, br, cash, None, delay, cost).loc[start:]
+        curves[f"ML picks ({src})"] = r
+        curves[f"All 4 buckets equally ({src})"] = br.mean(axis=1).loc[start:]
+        last = w.dropna(how="all")
+        if len(last):
+            held = [rg for rg in REGIMES if last.iloc[-1][rg] > 0]
+            mem = members_on(source, index[-1].year)
+            picks[src] = {"date": last.index[-1], "buckets": {rg: mem.get(rg, []) for rg in held}}
+        # luck test on 2019+: same picks moved to random dates
+        wt = w.loc[test_start:].dropna(how="all")
+        if len(wt) > 300:
+            brt, ct = br.loc[wt.index], cash.loc[wt.index]
+            real_s = stats(rotation_returns(wt, brt, ct, None, delay, cost), ct)["Sharpe"]
+            rng, vals, sims = np.random.default_rng(seed), wt.to_numpy(), []
+            for k in rng.integers(126, len(vals) - 126, 300):
+                ws = pd.DataFrame(np.roll(vals, k, axis=0), index=wt.index, columns=wt.columns)
+                sims.append(stats(rotation_returns(ws, brt, ct, None, delay, cost), ct)["Sharpe"])
+            sims = np.array(sims, dtype=float)
+            luck[src] = {"real": real_s, "avg_random": np.nanmean(sims),
+                         "share_as_good": float(np.mean(sims >= real_s))}
+    for b in BENCHMARKS:
+        if b in prices.columns:
+            curves[f"Buy & hold {b}"] = prices[b].pct_change(fill_method=None).loc[start:]
+    curves = pd.DataFrame(curves)
+    for col in curves:
+        a, b_ = stats(curves[col].loc[start:train_end], cash), stats(curves[col].loc[test_start:], cash)
+        results.append({"Strategy": col, f"{first_year}-2018 per year": a["Per year"],
+                        f"{first_year}-2018 Sharpe": a["Sharpe"], "2019+ per year": b_["Per year"],
+                        "2019+ Sharpe": b_["Sharpe"], "2019+ worst drop": b_["Worst drop"]})
+    return {"summary": pd.DataFrame(results), "curves": curves, "ic": pd.DataFrame(ic_rows),
+            "picks": picks, "luck": luck, "test_start": test_start, "first_year": first_year}
+

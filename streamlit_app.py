@@ -14,6 +14,8 @@ Prices come from Yahoo Finance and refresh every few hours (or with the Refresh 
 """
 
 import itertools
+import json
+import os
 
 import numpy as np
 import pandas as pd
@@ -39,26 +41,8 @@ REGIMES = list(DEFAULT_BUCKETS)        # order matters for ties (same as the IF 
 COLORS = {"Disinflation": "#2a7de1", "Reflation": "#2ca02c",
           "Stagflation": "#d62728", "Deflation": "#7f7f7f"}
 
-# Macro quad calendar from ETF_Bucketing.xlsm: "month the quad starts:quad", in order.
-# Used by the Add tickers tab to rank a stock the same way getETF does.
-QUAD_RUNS = (
-    "2005-01:4;2005-02:3;2005-05:4;2005-06:1;2005-07:2;2005-08:3;2005-10:1;2006-01:2;2006-02:"
-    "4;2006-04:3;2006-07:4;2006-08:1;2006-11:2;2007-01:1;2007-02:3;2007-04:1;2007-05:2;2007-0"
-    "6:1;2007-07:4;2007-09:3;2007-12:4;2008-01:3;2008-02:4;2008-05:3;2008-08:4;2009-02:3;2009"
-    "-03:1;2009-08:2;2010-01:1;2010-03:2;2010-04:4;2010-07:3;2010-08:4;2010-09:1;2010-10:2;20"
-    "10-11:1;2010-12:2;2011-03:3;2011-10:1;2012-04:4;2012-08:2;2012-11:4;2013-01:1;2013-02:2;"
-    "2013-03:1;2013-05:2;2013-08:1;2013-09:4;2013-11:2;2014-01:3;2014-02:1;2014-03:2;2014-06:"
-    "1;2015-01:4;2015-02:3;2015-04:4;2015-05:3;2015-09:4;2015-10:3;2016-01:2;2016-02:1;2016-0"
-    "3:2;2016-05:1;2016-06:2;2016-07:4;2016-08:3;2016-09:2;2016-11:1;2016-12:2;2017-03:4;2017"
-    "-06:1;2017-07:2;2017-10:1;2017-11:2;2017-12:1;2018-02:2;2018-04:3;2018-06:2;2018-07:3;20"
-    "18-08:1;2018-09:4;2018-10:3;2018-11:4;2019-03:3;2019-05:4;2019-07:3;2019-08:4;2019-10:2;"
-    "2020-02:4;2020-05:1;2020-06:2;2020-10:1;2020-12:2;2021-05:3;2021-07:4;2021-09:3;2022-04:"
-    "4;2022-05:3;2022-07:4;2023-01:1;2023-02:4;2023-05:1;2023-07:2;2023-09:4;2023-12:2;2024-0"
-    "1:1;2024-02:2;2024-04:4;2024-09:1;2024-10:2;2025-02:4;2025-05:3;2025-06:2;2025-09:3;2025"
-    "-10:4;2026-01:1;2026-02:2;2026-03:4;2026-04:1;2026-05:2;2026-07:1;2026-08:2;2026-11:1;20"
-    "27-01:2"
-)
-QUAD_START = "2005-01-03"
+# Macro quad calendar from ETF_Bucketing.xlsm (kept in lab.py so the daily job can use it too)
+QUAD_RUNS, QUAD_START = lab.QUAD_RUNS, lab.QUAD_START
 
 # Indicator windows (same as the spreadsheet)
 HV_DAYS = 5                    # D: HV-5
@@ -188,9 +172,7 @@ def lag_test(score, asset_price, window=20, max_lag=15):
 # ----------------------------------------------------------------------------------
 # Warning signals
 # ----------------------------------------------------------------------------------
-def yield_pct(s):
-    """Yahoo has quoted some yield indices x10 in the past; bring them back to percent."""
-    return s / 10 if s.dropna().median() > 20 else s
+yield_pct = lab.yield_pct
 
 
 def compute_signal(spec, px, lookback):
@@ -372,10 +354,9 @@ def load_lab_prices(tickers):
     return data["Adj Close"]
 
 
-@st.cache_data(ttl=6 * 60 * 60, show_spinner="Running the optimizer: about a minute the first "
-                                              "time, instant after that...")
-def run_lab(own_items, allow_hindsight=False):
-    """Everything the optimizer needs, from 2005 on, then lab.run_optimizer."""
+def lab_inputs(own_items):
+    """Prices since 2005, BUY/SELL votes, quads, cash and the extra data, for the optimizer
+    and the machine-learning model."""
     own = {r: list(t) for r, t in own_items}
     tickers = sorted(set(t for v in own.values() for t in v) |
                      set(t for v in lab.ETF_BUCKETS.values() for t in v) | set(lab.BENCHMARKS))
@@ -384,7 +365,7 @@ def run_lab(own_items, allow_hindsight=False):
     vix = px["^VIX"].reindex(prices.index).ffill()
     votes = pd.DataFrame({t: stock_vote(prices[t], vix) for t in prices})
     quad = quad_for_dates(prices.index)
-    cash = (yield_pct(px["^IRX"]).reindex(prices.index).ffill() / 100 / 252).fillna(0)
+    cash = lab.tbill_daily(px["^IRX"], prices.index)
     cal = lab.expiration_calendar(2005, prices.index[-1].year + 1)
     extras = {"week_after": lab.expiration_flags(prices.index, cal)["week_after"],
               "vix_ratio": vix / px["^VIX3M"].reindex(prices.index).ffill()}
@@ -398,10 +379,33 @@ def run_lab(own_items, allow_hindsight=False):
         extras["macro"], _ = lab.macro_quads(gdp, cpi, prices.index)
     except Exception:
         notes.append("the GDP/CPI quad (no GDP/CPI data)")
+    return prices, votes, quad, own, cash, extras, notes
+
+
+@st.cache_data(ttl=6 * 60 * 60, show_spinner="Running the optimizer: about a minute the first "
+                                              "time, instant after that...")
+def run_lab(own_items, allow_hindsight=False):
+    """Everything the optimizer needs, from 2005 on, then lab.run_optimizer."""
+    prices, votes, quad, own, cash, extras, notes = lab_inputs(own_items)
     result = lab.run_optimizer(prices, votes, quad, own, cash, extras,
                                allow_hindsight=allow_hindsight)
     result["missing"] = notes
     return result
+
+
+@st.cache_data(ttl=6 * 60 * 60, show_spinner="Training the machine-learning model year by "
+                                              "year: about a minute the first time...")
+def run_ml_lab(own_items):
+    prices, votes, quad, own, cash, extras, notes = lab_inputs(own_items)
+    result = lab.run_ml(prices, votes, quad, own, cash, extras)
+    result["missing"] = notes
+    return result
+
+
+def read_repo_file(name):
+    """A file the daily GitHub job writes into the repo (None if it isn't there yet)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    return path if os.path.exists(path) else None
 
 
 def pct_cols(df, cols, plus=True):
@@ -442,14 +446,7 @@ def parse_tickers(text):
     return out
 
 
-def quad_for_dates(index):
-    """Macro quad (1-4) for each date, from the ETF_Bucketing calendar."""
-    runs = [s.split(":") for s in QUAD_RUNS.split(";")]
-    starts = np.array([m for m, _ in runs])
-    quads = np.array([int(q) for _, q in runs])
-    months = np.array(pd.DatetimeIndex(index).strftime("%Y-%m"))
-    pos = np.searchsorted(starts, months, side="right") - 1
-    return pd.Series(np.where(pos >= 0, quads[pos.clip(0)], 0), index=index)
+quad_for_dates = lab.quad_for_dates
 
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner="Ranking tickers by quad (getETF method)...")
@@ -622,8 +619,8 @@ def compare_box(label, key):
     st.caption(f"[Open {t} on Yahoo Finance ↗]({yahoo_url(t)})")
     return t, px
 
-tab_model, tab_signals, tab_add, tab_bt, tab_lab = st.tabs(
-    ["Regime model", "Warning signals", "Add tickers", "Backtest", "Lab"])
+tab_model, tab_signals, tab_add, tab_bt, tab_lab, tab_track = st.tabs(
+    ["Regime model", "Warning signals", "Add tickers", "Backtest", "Lab", "Tracker"])
 
 # ==================================================================================
 # Tab 1: the regime model
@@ -1206,6 +1203,18 @@ with tab_lab:
                            ["Train Sharpe", "Test Sharpe"])
         st.dataframe(ov_show, hide_index=True, width="stretch")
 
+        st.write("**The simple version: hold all four buckets equally**, with and without "
+                 "the gamma cut and volatility targeting (invest less when the portfolio has "
+                 f"been swinging more than {lab.VOL_TARGET:.0%} a year over the past 20 days). "
+                 "Nothing here was picked by the optimizer, so the 2019+ numbers aren't "
+                 "inflated.")
+        sp = res["simple"]
+        sp_show = num_cols(pct_cols(pct_cols(sp, ["2010-2018 per year", "2019+ per year",
+                                                  "2019+ worst drop"]),
+                                    ["Average invested"], plus=False),
+                           ["2010-2018 Sharpe", "2019+ Sharpe"])
+        st.dataframe(sp_show, hide_index=True, width="stretch")
+
         wf = res["walk_forward"]
         if wf:
             yr = max(wf)
@@ -1225,6 +1234,138 @@ with tab_lab:
     else:
         st.caption("Takes about a minute the first time (it downloads 20 years of prices for "
                    "about 40 tickers), then it's saved for 6 hours.")
+
+    # ---- 5. Machine learning ----------------------------------------------------------------
+    st.subheader("5. Machine-learning version")
+    st.markdown(
+        "A **gradient-boosting model** (scikit-learn) that tries to predict which bucket will "
+        "beat the other three over the next month, from what was known each day: relative "
+        "strength over 10, 20 and 60 days, recent volatility, the share of BUY votes, VIX vs "
+        "VIX3M, dealer gamma and the GDP/CPI quad. It's **walk-forward**: every January it's "
+        "retrained only on earlier years (with a one-month gap so no answer leaks in), then it "
+        "holds the 2 buckets it likes best for that year. Every prediction it makes is on data "
+        "it has never seen. Buckets are the walk-forward picks or the sector ETFs, never your "
+        "current 20 stocks, so there's no hindsight.")
+    if st.button("Train and test the model", type="primary") or st.session_state.get("ml_ran"):
+        st.session_state["ml_ran"] = True
+        ml = run_ml_lab(tuple((r, tuple(buckets[r])) for r in REGIMES))
+        if ml["missing"]:
+            st.warning("Ran without " + " and ".join(ml["missing"]) + ".")
+        for ml_src, ml_pick in ml["picks"].items():
+            ml_names = "; ".join(
+                f"**{r}**: " + ", ".join(f"[{t}]({yahoo_url(t)})" for t in tks)
+                for r, tks in ml_pick["buckets"].items())
+            st.info(f"**The model's pick today ({ml_src})**, from "
+                    f"{ml_pick['date']:%b %d, %Y}: {ml_names}")
+        ml_fy = ml["first_year"]
+        st.write(f"**Results.** Every number is out of sample; {ml_fy}-2018 and 2019+ are "
+                 "shown separately so you can see if it held up.")
+        ml_show = pct_cols(ml["summary"], [f"{ml_fy}-2018 per year", "2019+ per year",
+                                           "2019+ worst drop"])
+        st.dataframe(num_cols(ml_show, [f"{ml_fy}-2018 Sharpe", "2019+ Sharpe"]),
+                     hide_index=True, width="stretch")
+        ml_growth = 10000 * (1 + ml["curves"].fillna(0)).cumprod()
+        fig_ml = go.Figure([go.Scatter(x=ml_growth.index, y=ml_growth[c], name=c,
+                                       line=dict(width=2.2 if c.startswith("ML") else 1.2))
+                            for c in ml_growth])
+        fig_ml.add_vrect(x0=pd.Timestamp(ml["test_start"]), x1=ml_growth.index[-1],
+                         fillcolor="#2ca02c", opacity=0.07, line_width=0)
+        fig_ml.update_layout(height=400, yaxis_type="log", hovermode="x unified",
+                             title="Growth of $10,000 (log scale)", margin=dict(t=40),
+                             legend=dict(orientation="h", y=-0.15))
+        st.plotly_chart(fig_ml, width="stretch")
+        for ml_src, ml_luck in ml["luck"].items():
+            st.write(f"**Luck test, {ml_src} (2019+):** Sharpe **{ml_luck['real']:.2f}** vs "
+                     f"{ml_luck['avg_random']:.2f} for the same picks moved to random dates; "
+                     f"**{ml_luck['share_as_good']:.0%}** of random versions did as well. "
+                     + ("Under 5%, so it looks like skill." if ml_luck["share_as_good"] <= 0.05
+                        else "Over 5%, so luck can't be ruled out."))
+        if len(ml["ic"]):
+            st.write("**Did its predictions line up with what happened?** Average daily "
+                     "correlation between its forecasts and the buckets' real next-month "
+                     "results (0 = no skill; 0.05 or more is considered useful).")
+            ml_ic = ml["ic"].pivot(index="Year", columns="Source",
+                                   values="Avg daily correlation")
+            fig_ic = go.Figure([go.Bar(x=ml_ic.index.astype(str), y=ml_ic[c], name=c)
+                                for c in ml_ic])
+            fig_ic.update_layout(height=300, barmode="group", margin=dict(t=20),
+                                 legend=dict(orientation="h", y=-0.2))
+            st.plotly_chart(fig_ic, width="stretch")
+        st.warning("Machine-learning models find patterns in noise easily. Trust it only if "
+                   "the 2019+ numbers and the luck test hold up. Research only, not financial "
+                   "advice.")
+    else:
+        st.caption("Takes about a minute the first time, then it's saved for 6 hours.")
+
+# ==================================================================================
+# Tracker: paper trading from Nov 30, 2026, and the daily alerts
+# ==================================================================================
+with tab_track:
+    st.markdown(
+        f"**Paper trading, starting with $10,000 at the close on "
+        f"{pd.Timestamp(lab.TRACK_START):%B %d, %Y}.** The rules were locked that day and "
+        "never change, so this is the one test nothing can be fitted to. A GitHub job "
+        "updates it every weekday evening after the market closes.")
+    st.dataframe(pd.DataFrame({"Portfolio": list(lab.TRACKED),
+                               "Rules": list(lab.TRACKED.values())}),
+                 hide_index=True, width="stretch")
+    trk_path, trk_status_path = read_repo_file("tracker.csv"), read_repo_file("status.json")
+    if trk_path is None:
+        st.info("The first daily update hasn't run yet. Check back after the market closes.")
+    else:
+        trk_nav = pd.read_csv(trk_path, index_col="Date", parse_dates=True)
+        trk_days = len(trk_nav) - 1
+        if trk_days < 1:
+            st.info(f"Started on {trk_nav.index[0]:%b %d, %Y}. Results show up after the "
+                    "next trading day.")
+        trk_last = trk_nav.iloc[-1]
+        trk_cols = st.columns(3)
+        for k, c in enumerate(trk_nav.columns):
+            trk_cols[k % 3].metric(c, f"${trk_last[c]:,.0f}", f"{trk_last[c] / 10000 - 1:+.2%}")
+        if trk_days >= 1:
+            fig_trk = go.Figure([go.Scatter(
+                x=trk_nav.index, y=trk_nav[c], name=c,
+                line=dict(width=1.2 if c.startswith("Buy") else 2.2,
+                          dash="dot" if c.startswith("Buy") else None)) for c in trk_nav])
+            fig_trk.update_layout(height=380, hovermode="x unified", margin=dict(t=30),
+                                  title=f"Growth of $10,000 ({trk_days} trading days)",
+                                  legend=dict(orientation="h", y=-0.15))
+            st.plotly_chart(fig_trk, width="stretch")
+            trk_ret = trk_nav.pct_change().dropna()
+            trk_table = pd.DataFrame({
+                "Total return": trk_nav.iloc[-1] / 10000 - 1,
+                "Worst drop": (trk_nav / trk_nav.cummax() - 1).min(),
+                "Best day": trk_ret.max(), "Worst day": trk_ret.min()})
+            st.dataframe(pct_cols(trk_table.reset_index(names="Portfolio"),
+                                  ["Total return", "Worst drop", "Best day", "Worst day"]),
+                         hide_index=True, width="stretch")
+            if trk_days < 60:
+                st.caption("A few weeks of results say almost nothing; give it months.")
+    if trk_status_path is not None:
+        with open(trk_status_path) as f:
+            trk_status = json.load(f)
+        st.subheader(f"Latest readings ({pd.Timestamp(trk_status['date']):%b %d, %Y})")
+        tk1, tk2, tk3, tk4 = st.columns(4)
+        tk1.metric("Regime model", trk_status["regime"])
+        tk2.metric("Dealer gamma", "n/a" if trk_status["gex_bn"] is None
+                   else f"${trk_status['gex_bn']:.2f}bn", trk_status["gamma"] or "",
+                   delta_color="off")
+        tk3.metric("VIX / VIX3M (5d)", f"{trk_status['vix_vs_vix3m_5d']:.2f}",
+                   "fear" if trk_status["fear"] else "calm", delta_color="off")
+        tk4.metric("GDP/CPI quad", trk_status["macro_quad"])
+        st.write("**What each portfolio holds now**")
+        st.dataframe(pd.DataFrame([
+            {"Portfolio": name, "Invested": f"{hold['invested']:.0%}",
+             "Buckets": "; ".join(f"{r}: {', '.join(t)}" for r, t in hold["buckets"].items())}
+            for name, hold in trk_status["holdings"].items()]), hide_index=True, width="stretch")
+        st.write("**Coming up:** " + ", ".join(
+            f"{ev['event']} {pd.Timestamp(ev['date']):%a %b %d}"
+            for ev in trk_status["upcoming_expirations"][:4]))
+    st.markdown(
+        "**Alerts.** When the regime flips, dealer gamma changes sign, VIX crosses VIX3M, the "
+        "GDP/CPI quad or the Lab's pick changes, or an expiration is 1-2 days away, the daily "
+        "job opens an issue in the GitHub repo, and GitHub emails you. "
+        "[See all alerts](https://github.com/joseguardianez/regime-model/issues?q=label%3Aalert)")
 
 # ==================================================================================
 # Tab 2: warning signals

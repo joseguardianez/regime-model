@@ -1,0 +1,48 @@
+name: Daily update
+
+# Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer),
+# after the US market closes. You can also run it any time from the Actions tab.
+on:
+  schedule:
+    - cron: "30 22 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install pandas numpy yfinance requests
+
+      - name: Refresh data, update the tracker and check for alerts
+        run: python daily.py
+
+      - name: Save the results to the repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tracker.csv status.json macro_data.csv
+          git diff --cached --quiet || git commit -m "Daily update: tracker, status and economic data"
+          git push
+
+      - name: Send the alert as a GitHub issue
+        if: hashFiles('alert.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create alert --color D93F0B --description "Daily model alerts" 2>/dev/null || true
+          for n in $(gh issue list --label alert --state open --json number -q '.[].number'); do
+            gh issue close "$n" --comment "Replaced by a newer alert."
+          done
+          tail -n +3 alert.md > body.md
+          gh issue create --title "$(head -n 1 alert.md)" --body-file body.md --label alert

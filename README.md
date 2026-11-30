@@ -116,7 +116,7 @@ The best version is chosen using **2010-2018 only** and then graded on **2019 on
 
 Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after each signal and pay 5 basis points; cash earns the T-bill rate. The tab shows the growth of $10,000, each portfolio's return and worst drop, what each one holds now, and the latest readings (regime, dealer gamma, VIX vs VIX3M, GDP/CPI quad and upcoming expirations).
 
-**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions runs `daily.py` (set up in `.github/workflows/daily.yml`). It refreshes `macro_data.csv` from FRED, updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow**.
+**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions runs `daily.py` (set up in `.github/workflows/daily.yml`). It refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow**.
 
 **Alerts.** The job opens a GitHub issue labeled `alert` when:
 - the Regime Winner flips;

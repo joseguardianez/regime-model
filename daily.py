@@ -15,6 +15,7 @@ import time
 
 import numpy as np
 import pandas as pd
+import requests
 import yfinance as yf
 
 import lab
@@ -27,20 +28,89 @@ ALERT_FILE = os.path.join(HERE, "alert.md")
 SITE = "https://jose-regime-model.streamlit.app"
 
 
+def fred_series(series_id, timeout=30):
+    """A FRED series, trying both FRED addresses (FRED often times out from cloud servers)."""
+    errors = []
+    for url in lab.FRED_URLS:
+        try:
+            r = requests.get(url.format(series_id), headers=lab.UA, timeout=timeout)
+            r.raise_for_status()
+            s = lab.parse_fred(r.text)
+            if len(s) > 20:
+                return s
+            errors.append("no data")
+        except Exception as err:
+            errors.append(type(err).__name__)
+    raise RuntimeError("; ".join(errors))
+
+
+def bls_cpi():
+    """Same numbers as FRED's CPIAUCSL, straight from the Bureau of Labor Statistics
+    (series CUSR0000SA0, CPI-U seasonally adjusted). The free API gives about 3 years."""
+    r = requests.get("https://api.bls.gov/publicAPI/v2/timeseries/data/CUSR0000SA0",
+                     headers=lab.UA, timeout=60)
+    r.raise_for_status()
+    rows = r.json()["Results"]["series"][0]["data"]
+    s = pd.Series({pd.Timestamp(int(d["year"]), int(d["period"][1:]), 1): float(d["value"])
+                   for d in rows if d["period"].startswith("M") and d["period"] != "M13"
+                   and d["value"].replace(".", "", 1).isdigit()})
+    return s.sort_index()
+
+
+def bea_gdp():
+    """Same numbers as FRED's GDPC1, straight from the Bureau of Economic Analysis's quarterly
+    data file (series A191RX: real GDP, millions of chained dollars, so divide by 1,000)."""
+    r = requests.get("https://apps.bea.gov/national/Release/TXT/NipaDataQ.txt",
+                     headers=lab.UA, timeout=180)
+    r.raise_for_status()
+    vals = {}
+    for line in r.text.splitlines():
+        if line.startswith("A191RX,"):
+            _, period, value = line.split(",", 2)
+            year, q = period.split("Q")
+            vals[pd.Timestamp(int(year), 3 * int(q) - 2, 1)] = \
+                float(value.strip().strip('"').replace(",", "")) / 1000
+    if len(vals) < 20:
+        raise RuntimeError("no GDP rows in the BEA file")
+    return pd.Series(vals).sort_index()
+
+
+def merge_new(saved, fresh):
+    """Saved history plus the fresh numbers (fresh wins where they overlap, which picks up
+    revisions). Refuses data that doesn't line up with the saved copy."""
+    both = saved.index.intersection(fresh.index)
+    if len(both) and ((fresh[both] / saved[both] - 1).abs().median() > 0.02):
+        raise RuntimeError("backup data doesn't match the saved copy")
+    return pd.concat([saved[~saved.index.isin(fresh.index)], fresh]).sort_index()
+
+
 def refresh_macro():
-    """Update macro_data.csv from FRED. Falls back to the saved copy if FRED is down."""
-    try:
-        gdp, cpi = lab.fetch_fred("GDPC1"), lab.fetch_fred("CPIAUCSL")
-        rows = [(d, sid, v) for sid, s in (("GDPC1", gdp), ("CPIAUCSL", cpi))
-                for d, v in s.loc["2000-01-01":].items()]
-        out = pd.DataFrame(rows, columns=["date", "series", "value"])
-        out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
-        out.to_csv(lab.SAVED_MACRO, index=False, float_format="%.3f", lineterminator="\n")
-        return gdp, cpi, "FRED"
-    except Exception as err:
-        print("FRED unavailable, using the saved copy:", err)
-        gdp, cpi = lab.saved_macro()
-        return gdp, cpi, "saved copy"
+    """Update macro_data.csv: FRED first; if FRED doesn't answer, BEA (GDP) and BLS (CPI);
+    if those fail too, keep the saved copy."""
+    saved = dict(zip(("GDPC1", "CPIAUCSL"), lab.saved_macro()))
+    backups = {"GDPC1": ("BEA", bea_gdp), "CPIAUCSL": ("BLS", bls_cpi)}
+    series, sources = {}, []
+    for sid in ("GDPC1", "CPIAUCSL"):
+        try:
+            series[sid] = fred_series(sid)
+            sources.append(f"{sid}: FRED")
+            continue
+        except Exception as err:
+            print(f"FRED {sid} didn't answer ({err}), trying {backups[sid][0]}")
+        try:
+            series[sid] = merge_new(saved[sid], backups[sid][1]())
+            sources.append(f"{sid}: {backups[sid][0]}")
+        except Exception as err:
+            print(f"{backups[sid][0]} failed too ({err}), keeping the saved copy")
+            series[sid] = saved[sid]
+            sources.append(f"{sid}: saved copy")
+    rows = [(d, sid, v) for sid in ("GDPC1", "CPIAUCSL")
+            for d, v in series[sid].loc["2000-01-01":].items()]
+    out = pd.DataFrame(rows, columns=["date", "series", "value"])
+    out["date"] = pd.to_datetime(out["date"]).dt.strftime("%Y-%m-%d")
+    out.to_csv(lab.SAVED_MACRO, index=False, float_format="%.3f", lineterminator="\n")
+    print("Economic data:", ", ".join(sources))
+    return series["GDPC1"], series["CPIAUCSL"], ", ".join(sources)
 
 
 def download(tickers, start="2005-01-01", tries=3):

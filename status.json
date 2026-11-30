@@ -10,10 +10,10 @@
   "gex_bn": 3.26,
   "gex_date": "2026-11-27",
   "gamma": "positive",
-  "vix_vs_vix3m_5d": 1.026,
+  "vix_vs_vix3m_5d": 1.025,
   "fear": true,
   "macro_quad": "Reflation",
-  "macro_source": "saved copy",
+  "macro_source": "GDPC1: BEA, CPIAUCSL: BLS",
   "upcoming_expirations": [
     {
       "date": "2026-12-16",
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.665972652332635
+      "invested": 0.6639389400418947
     },
     "Lab's optimized pick": {
       "buckets": {

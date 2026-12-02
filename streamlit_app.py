@@ -563,13 +563,24 @@ def add_compare(key):
         st.session_state["outside_text"] = ", ".join(saved + [t])
 
 
+BUCKET_PARAMS = ["q1", "q2", "q3", "q4", "out"]
+
+
+def drop_bucket_params():
+    """Remove only this app's bucket settings from the link (the tab setting is managed by
+    the tabs themselves and can't be touched here)."""
+    for k in BUCKET_PARAMS:
+        if k in st.query_params:
+            del st.query_params[k]
+
+
 def reset_buckets():
     """Button callback: forget edits and go back to the default buckets."""
     for r in REGIMES:
         st.session_state.pop(f"bucket_{r}", None)
     st.session_state.pop("outside_text", None)
     st.session_state.pop("buckets_ready", None)
-    st.query_params.clear()
+    drop_bucket_params()
 
 
 # ----------------------------------------------------------------------------------
@@ -618,10 +629,10 @@ user_buckets = {r: list(buckets[r]) for r in REGIMES}
 link_params = {f"q{i + 1}": ",".join(buckets[r]) for i, r in enumerate(REGIMES)}
 link_params["out"] = ",".join(outside_assets)
 if all(buckets[r] == default_buckets[r] for r in REGIMES) and outside_assets == default_outside:
-    if len(st.query_params):
-        st.query_params.clear()
+    drop_bucket_params()
 elif {k: st.query_params.get(k) for k in link_params} != link_params:
-    st.query_params.from_dict(link_params)
+    for k, v in link_params.items():
+        st.query_params[k] = v
 
 stocks = sorted({t for names in buckets.values() for t in names})
 if any(len(buckets[r]) == 0 for r in REGIMES):

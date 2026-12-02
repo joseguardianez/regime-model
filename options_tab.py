@@ -77,6 +77,12 @@ def render(yahoo_url):
         "their gamma flips from positive to negative, the biggest call and put strikes "
         "(**walls**), how implied volatility is shaped (**smile, skew, surface**), VIX options, "
         "and **volume-profile** levels. Changing anything here only reruns this tab.")
+    st.info("**Real vs estimated.** Real market data: prices, open interest, volume, implied "
+            "volatility (from real option prices), the call and put walls (most open interest) "
+            "and the volume-profile levels. **Estimates:** anything with dealer gamma in it (gamma "
+            "here, the gamma flip, the 3D surface and the gamma heatmap), because nobody "
+            "publishes which side of each trade dealers are on. Paid tools like the one in the "
+            "video estimate that too.")
     with st.expander("How to read dealer gamma (30 seconds)"):
         st.markdown(
             "- Options dealers hedge to stay neutral. When their **gamma is positive** they sell "
@@ -87,7 +93,8 @@ def render(yahoo_url):
             "counted positive for calls and negative for puts (the usual public assumption: "
             "customers buy puts and sell calls; real dealer positions aren't public).\n"
             "- **Gamma flip**: the price where total dealer gamma crosses zero. **Call wall / "
-            "put wall**: strikes with the most call or put gamma, often resistance and support.\n"
+            "put wall**: the strikes above and below price with the most call or put contracts "
+            "open, often resistance and support.\n"
             "- Your Lab found that negative gamma came with much bigger swings (about 30% vs 17% "
             "a year) but didn't reliably predict direction.")
 
@@ -171,15 +178,20 @@ def render(yahoo_url):
         m[3].metric("1-day expected move", f"±{lv['day_move']:,.{nd}f}"
                     if np.isfinite(lv["day_move"]) else "n/a")
     else:
-        m[1].metric("Dealer gamma here", "positive" if lv["positive_gamma"] else "negative",
+        m[1].metric("Dealer gamma (estimate)", "positive" if lv["positive_gamma"] else "negative",
                     f"${lv['gamma_at_spot_bn']:+.2f}bn per 1%", delta_color="off")
-        m[2].metric("Gamma flip", "none nearby" if lv["flip"] is None else f"{lv['flip']:,.{nd}f}",
+        m[2].metric("Gamma flip (estimate)", "none nearby" if lv["flip"] is None
+                    else f"{lv['flip']:,.{nd}f}",
                     None if lv["flip"] is None else f"{lv['flip'] / spot - 1:+.1%} from price",
                     delta_color="off")
-        m[3].metric("Call wall (above)", f"{lv['call_wall_above']:,.{nd}f}"
-                    if lv["call_wall_above"] else "n/a")
-        m[4].metric("Put wall (below)", f"{lv['put_wall_below']:,.{nd}f}"
-                    if lv["put_wall_below"] else "n/a")
+        m[3].metric("Call wall (most call OI)", f"{lv['call_wall_above']:,.{nd}f}"
+                    if lv["call_wall_above"] else "n/a",
+                    f"{lv['call_wall_oi']:,} contracts" if lv["call_wall_above"] else None,
+                    delta_color="off")
+        m[4].metric("Put wall (most put OI)", f"{lv['put_wall_below']:,.{nd}f}"
+                    if lv["put_wall_below"] else "n/a",
+                    f"{lv['put_wall_oi']:,} contracts" if lv["put_wall_below"] else None,
+                    delta_color="off")
         m[5].metric("1-day expected move", f"±{lv['day_move']:,.{nd}f}"
                     if np.isfinite(lv["day_move"]) else "n/a",
                     f"±{lv['day_move'] / spot:.1%}" if np.isfinite(lv["day_move"]) else None,
@@ -205,9 +217,9 @@ def render(yahoo_url):
         fig = make_subplots(rows=1, cols=1)
         fig.add_trace(go.Candlestick(x=b.index, open=b["Open"], high=b["High"], low=b["Low"],
                                      close=b["Close"], name=ticker, showlegend=False), 1, 1)
-        hline(fig, lv["flip"], "Gamma flip", ORANGE, row=1, col=1)
-        hline(fig, lv["call_wall_above"], "Call wall", GREEN, row=1, col=1)
-        hline(fig, lv["put_wall_below"], "Put wall", RED, row=1, col=1)
+        hline(fig, lv["flip"], "Gamma flip (est.)", ORANGE, row=1, col=1)
+        hline(fig, lv["call_wall_above"], "Call wall (OI)", GREEN, row=1, col=1)
+        hline(fig, lv["put_wall_below"], "Put wall (OI)", RED, row=1, col=1)
         if vp.get("prev"):
             p = vp["prev"]
             hline(fig, p["vah"] * scale, "VAH", BLUE, "dot", 1, 1)
@@ -229,14 +241,15 @@ def render(yahoo_url):
 
     rng = 0.08 if ticker == "^VIX" else 0.05
     if not has_oi:
-        st.info("Sections 2–4 (gamma by strike, gamma surface, heatmap) need open interest and "
+        st.info("Sections 2–4 (open interest and gamma by strike, gamma surface, heatmap) need "
+                "open interest and "
                 "will fill in once Yahoo publishes it.")
     else:
         # ---- Gamma by strike --------------------------------------------------------------------
-        st.subheader("2. Gamma by strike")
+        st.subheader("2. Open interest and gamma by strike")
         a1, a2, a3 = st.columns(3)
-        show = a1.radio("Show", ["Dealer gamma ($)", "Open interest (contracts)",
-                                 "Today's volume (contracts)"], key="opt_show", horizontal=False)
+        show = a1.radio("Show", ["Open interest (contracts)", "Today's volume (contracts)",
+                                 "Dealer gamma ($, estimate)"], key="opt_show", horizontal=False)
         rng = a2.slider("Strikes within ± % of price", 1, 25 if ticker == "^VIX" else 15,
                         8 if ticker == "^VIX" else 5, key="opt_rng") / 100
         split = a3.checkbox("Split calls and puts", True, key="opt_split")
@@ -244,7 +257,7 @@ def render(yahoo_url):
         if bs.empty:
             st.info("No strikes in that range.")
         else:
-            key = {"Dealer gamma ($)": "gex", "Open interest (contracts)": "openInterest",
+            key = {"Dealer gamma ($, estimate)": "gex", "Open interest (contracts)": "openInterest",
                    "Today's volume (contracts)": "volume"}[show]
             if key == "gex":
                 div, unit = ol.money_units(bs[["gex_call", "gex_put"]].to_numpy().ravel())
@@ -274,20 +287,21 @@ def render(yahoo_url):
                               yaxis_title="Strike", legend=dict(orientation="h", y=1.04),
                               title=f"{ticker}: {scope_name.lower()}")
             st.plotly_chart(fig, width="stretch")
-            top = bs.assign(net=bs["gex_net"]).reindex(
-                bs["gex_net"].abs().sort_values(ascending=False).index[:8])
-            gdiv, gunit = ol.money_units(top[["gex_call", "gex_put", "net"]].to_numpy().ravel())
-            st.write("**Biggest strikes by net dealer gamma**")
+            tot = bs["openInterest_call"] + bs["openInterest_put"]
+            top = bs.reindex(tot.sort_values(ascending=False).index[:10])
+            gdiv, gunit = ol.money_units(top["gex_net"].to_numpy())
+            st.write("**Strikes with the most open interest**")
             st.dataframe(pd.DataFrame({
-                "Strike": top.index, f"Net gamma ({gunit})": (top["net"] / gdiv).round(2),
-                f"Calls ({gunit})": (top["gex_call"] / gdiv).round(2),
-                f"Puts ({gunit})": (top["gex_put"] / gdiv).round(2),
+                "Strike": top.index,
                 "Call open interest": top["openInterest_call"].astype(int),
-                "Put open interest": top["openInterest_put"].astype(int)}),
+                "Put open interest": top["openInterest_put"].astype(int),
+                "Calls traded today": top["volume_call"].astype(int),
+                "Puts traded today": top["volume_put"].astype(int),
+                f"Net dealer gamma ({gunit}, estimate)": (top["gex_net"] / gdiv).round(2)}),
                 hide_index=True, width="stretch")
 
         # ---- Gamma profile + 3D surface ----------------------------------------------------------
-        st.subheader("3. Gamma profile and 3D gamma surface")
+        st.subheader("3. Gamma profile and 3D gamma surface (estimates)")
         width = 0.4 if ticker == "^VIX" else 0.06
         prof = ol.gamma_profile(c, spot, width=width)
         pdiv, punit = ol.money_units(prof.to_numpy())
@@ -316,7 +330,7 @@ def render(yahoo_url):
                    "nearest expirations roll off (big ones are monthly and quarterly expirations).")
 
         # ---- Heatmap -----------------------------------------------------------------------------
-        st.subheader("4. Heatmap: dealer gamma by strike and expiration")
+        st.subheader("4. Heatmap: dealer gamma by strike and expiration (estimate)")
         hm = ol.gex_heatmap(c_all, spot, width=rng, max_exp=12)
         if not hm.empty:
             hdiv, hunit = ol.money_units(hm.to_numpy().ravel() * 1e6)
@@ -379,7 +393,7 @@ def render(yahoo_url):
 
     # ---- VIX gamma -----------------------------------------------------------------------------
     if ticker != "^VIX":
-        st.subheader("6. VIX options gamma")
+        st.subheader("6. VIX options gamma (estimate)")
         try:
             vc, vinfo = load_options("^VIX")
             if not ol.oi_ok(vc):
@@ -392,7 +406,7 @@ def render(yahoo_url):
                           annotation_text=f"VIX {vinfo['spot']:.2f}")
             if vix_lv and vix_lv["max_neg_strike"]:
                 fig.add_vline(x=vix_lv["max_neg_strike"], line_color=RED, line_dash="dash",
-                              annotation_text="Most negative", annotation_position="bottom")
+                              annotation_text="Most negative (est.)", annotation_position="bottom")
             fig.update_layout(height=320, margin=dict(t=30), xaxis_title="VIX strike",
                               yaxis_title=f"Net dealer gamma ({vunit})",
                               title="VIX: net dealer gamma by strike (all expirations)")

@@ -397,13 +397,22 @@ def key_levels(c, info, scope_days=None):
         g = c
     prof = gamma_profile(g, spot, width=0.08 if info["ticker"] != "^VIX" else 0.4)
     flip = find_flip(prof, spot)
-    # Walls from options that don't expire today: same-day options have huge gamma right at
-    # the current price for a few hours, which would just put both walls at the money
+    # Walls come straight from real open interest: the strike above price with the most call
+    # contracts open, and the strike below price with the most put contracts open
+    oi = by_strike(g, spot * 0.85, spot * 1.15)
+    above, below = oi[oi.index > spot], oi[oi.index < spot]
+
+    def biggest(df, col):
+        return (float(df[col].idxmax()), int(df[col].max())) if len(df) and df[col].max() > 0 \
+            else (None, 0)
+    call_wall, _ = biggest(oi, "openInterest_call")
+    put_wall, _ = biggest(oi, "openInterest_put")
+    call_above, call_above_oi = biggest(above, "openInterest_call")
+    put_below, put_below_oi = biggest(below, "openInterest_put")
+    # Biggest net-gamma strikes (estimates) leave out same-day options, whose gamma piles up
+    # right at the current price for a few hours
     gw = g[g["days"] >= 1] if (g["days"] >= 1).any() else g
     bs = by_strike(gw, spot * 0.85, spot * 1.15)
-    above, below = bs[bs.index > spot], bs[bs.index < spot]
-    call_wall = float(bs["gex_call"].idxmax()) if len(bs) else None
-    put_wall = float(bs["gex_put"].idxmin()) if len(bs) else None
     ts = term_structure(c)
     front = ts.iloc[0] if len(ts) else None
     lv = {
@@ -414,8 +423,10 @@ def key_levels(c, info, scope_days=None):
         "gamma_at_spot_bn": float(np.interp(spot, prof.index, prof.to_numpy())) / 1e9,
         "flip": flip,
         "call_wall": call_wall, "put_wall": put_wall,
-        "call_wall_above": float(above["gex_call"].idxmax()) if len(above) else None,
-        "put_wall_below": float(below["gex_put"].idxmin()) if len(below) else None,
+        "call_wall_above": call_above, "put_wall_below": put_below,
+        "call_wall_oi": call_above_oi, "put_wall_oi": put_below_oi,
+        "call_oi_total": int(g.loc[g["type"] == "call", "openInterest"].sum()),
+        "put_oi_total": int(g.loc[g["type"] == "put", "openInterest"].sum()),
         "max_pos_strike": float(bs["gex_net"].idxmax()) if len(bs) else None,
         "max_neg_strike": float(bs["gex_net"].idxmin()) if len(bs) else None,
         "atm_iv_30d": iv_at_days(ts, 30), "skew_30d": iv_at_days(ts, 30, "skew"),
@@ -532,19 +543,24 @@ def plan_lines(lv, vp=None, vix=None, expirations=None, scale=1.0):
                        f"(±{lv['day_move'] / s:.1%}).")
         return out
     out = [f"**{t} {_f(s, nd)}**: dealer gamma is **{'positive' if pos else 'negative'}** here "
-           f"(about ${lv['gamma_at_spot_bn']:+.2f}bn per 1% move). "
+           f"(estimate: about ${lv['gamma_at_spot_bn']:+.2f}bn per 1% move). "
            + ("Dealers trade against moves, so swings tend to be smaller."
               if pos else "Dealers trade with moves, so swings tend to be bigger.")]
     if lv["flip"]:
-        out.append(f"**Gamma flip {_f(lv['flip'], nd)}** ({lv['flip'] / s - 1:+.1%} away): "
+        out.append(f"**Gamma flip {_f(lv['flip'], nd)}** (estimate, {lv['flip'] / s - 1:+.1%} "
+                   "away): "
                    + ("below it, dealer gamma turns negative." if pos else
                       "above it, dealer gamma turns positive."))
     else:
-        out.append("**No gamma flip** within 8% of price: gamma stays "
+        out.append("**No gamma flip** (estimate) within 8% of price: gamma stays "
                    f"{'positive' if pos else 'negative'} across that range.")
-    out.append(f"**Call wall {_f(lv['call_wall_above'], nd)}** (biggest call gamma above price, "
-               f"often resistance). **Put wall {_f(lv['put_wall_below'], nd)}** (biggest put "
-               "gamma below, often support).")
+    out.append(f"**Call wall {_f(lv['call_wall_above'], nd)}**: the strike above price with the "
+               f"most call contracts open ({lv.get('call_wall_oi', 0):,}), often resistance. "
+               f"**Put wall {_f(lv['put_wall_below'], nd)}**: the strike below price with the most "
+               f"put contracts open ({lv.get('put_wall_oi', 0):,}), often support.")
+    if lv.get("call_oi_total") and lv.get("put_oi_total"):
+        out.append(f"**Open interest:** {lv['put_oi_total']:,} puts vs {lv['call_oi_total']:,} "
+                   f"calls (put/call ratio {lv['put_oi_total'] / lv['call_oi_total']:.2f}).")
     if vp and vp.get("prev"):
         p = vp["prev"]
         out.append(f"**Last session's volume profile ({p['date']})**: value area "
@@ -561,7 +577,7 @@ def plan_lines(lv, vp=None, vix=None, expirations=None, scale=1.0):
         k = vix.get("max_neg_strike")
         line = f"**VIX {vix['spot']:.2f}**"
         if k:
-            line += (f": most negative VIX gamma at the {k:g} strike. "
+            line += (f": most negative VIX gamma (estimate) at the {k:g} strike. "
                      + (f"While VIX stays under {k:g}, a calm or falling VIX is more likely; above "
                         "it, VIX moves can speed up." if vix["spot"] < k else
                         f"VIX is above it, where VIX moves can speed up."))
@@ -571,12 +587,14 @@ def plan_lines(lv, vp=None, vix=None, expirations=None, scale=1.0):
     cw, pw, fl = lv["call_wall_above"], lv["put_wall_below"], lv["flip"]
     if fl and cw and pw:
         if pos:
-            out.append(f"**Common reading:** while price holds above {_f(fl, nd)}, dealers "
+            out.append(f"**Common reading** (uses the estimated flip): while price holds above "
+                       f"{_f(fl, nd)}, dealers "
                        f"dampen moves and {_f(cw, nd)} tends to act as a ceiling; a break below "
                        f"{_f(fl, nd)} flips gamma negative, where drops toward {_f(pw, nd)} can "
                        "speed up.")
         else:
-            out.append(f"**Common reading:** below {_f(fl, nd)}, dealers amplify moves, so drops "
+            out.append(f"**Common reading** (uses the estimated flip): below {_f(fl, nd)}, "
+                       "dealers amplify moves, so drops "
                        f"toward {_f(pw, nd)} can speed up; getting back above {_f(fl, nd)} "
                        f"turns gamma positive and usually calms things, with {_f(cw, nd)} above.")
     return out

@@ -392,11 +392,22 @@ OVERLAYS = {
     "Macro check": "Half invested when the GDP/CPI quad isn't one of the buckets held",
     "Vol target": "Invest less when the holdings have been swinging more than 15% a year "
                   "(past 20 days), never more than 100%",
+    "Skew cut": "Half invested when the CBOE SKEW index (price of crash protection) is in the "
+                "top 20% of its past year",
+    "Stress cut": "Half invested when 9-day VIX is above 30-day VIX (5-day average): "
+                  "short-term options priced for trouble",
     "Fear buy": "Fully invested whenever VIX is above VIX3M (5-day average), overriding cuts",
 }
 VOL_TARGET = 0.15
 OVERLAY_NEEDS = {"Gamma cut": "gex", "Expiration cut": "week_after", "Macro check": "macro",
-                 "Vol target": None, "Fear buy": "vix_ratio"}
+                 "Vol target": None, "Skew cut": "skew", "Stress cut": "vix9d_ratio",
+                 "Fear buy": "vix_ratio"}
+
+
+def past_year_rank(s, days=252):
+    """Where today's value sits within the past year (0 = lowest, 1 = highest), using only
+    data up to today."""
+    return s.rolling(days, min_periods=days // 2).rank(pct=True)
 
 
 def exposure_series(index, weights, on, extras, bucket_ret=None):
@@ -420,6 +431,12 @@ def exposure_series(index, weights, on, extras, bucket_ret=None):
         held = (weights.reindex(index).shift(1) * bucket_ret.reindex(index).fillna(0))
         vol = held.sum(axis=1, min_count=1).rolling(20).std() * np.sqrt(252)
         e = e * (VOL_TARGET / vol).clip(upper=1).fillna(1)
+    if "Skew cut" in on and extras.get("skew") is not None:
+        hi = past_year_rank(extras["skew"].reindex(index).ffill()) > 0.8
+        e = e.where(~hi, e * 0.5)
+    if "Stress cut" in on and extras.get("vix9d_ratio") is not None:
+        st_ = extras["vix9d_ratio"].reindex(index).rolling(5).mean() > 1
+        e = e.where(~st_, e * 0.5)
     if "Fear buy" in on and extras.get("vix_ratio") is not None:
         fear = extras["vix_ratio"].reindex(index).rolling(5).mean() > 1
         e = e.where(~fear, 1.0)
@@ -648,6 +665,7 @@ def paper_tracker(prices, quad, own_buckets, cash_ret, extras, start=TRACK_START
 # Machine-learning version (walk-forward: retrained every January on past data only)
 # ----------------------------------------------------------------------------------
 ML_FEATURES = ["rs10", "rs20", "rs60", "vol20", "votes", "votes19", "vix_ratio", "gex",
+               "vix9d_ratio", "skew_rank", "vvix",
                "macro_1", "macro_2", "macro_3", "macro_4", "bucket_1", "bucket_2",
                "bucket_3", "bucket_4"]
 
@@ -672,6 +690,12 @@ def ml_panel(prices, votes, source, index, extras, horizon=21):
                            if extras.get("vix_ratio") is not None else np.nan)
     market["gex"] = (extras["gex"].reindex(index).ffill().shift(1) / 1e9
                      if extras.get("gex") is not None else np.nan)
+    market["vix9d_ratio"] = (extras["vix9d_ratio"].reindex(index).rolling(5).mean()
+                             if extras.get("vix9d_ratio") is not None else np.nan)
+    market["skew_rank"] = (past_year_rank(extras["skew"].reindex(index).ffill())
+                           if extras.get("skew") is not None else np.nan)
+    market["vvix"] = (extras["vvix"].reindex(index).ffill() / 100
+                      if extras.get("vvix") is not None else np.nan)
     mq = extras["macro"].reindex(index) if extras.get("macro") is not None else \
         pd.Series(np.nan, index=index)
     for q in (1, 2, 3, 4):

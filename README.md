@@ -36,7 +36,10 @@ This project estimates which economic regime the market is pricing in, from the 
 12. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
 13. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
 14. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, and a machine-learning version (details below).
-15. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
+15. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
+16. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
+
+Only the tab you're on runs, so the site responds quickly, and the address bar remembers the tab (for example `https://jose-regime-model.streamlit.app/?tab=Options`), so you can bookmark any tab.
 
 ---
 
@@ -97,11 +100,31 @@ Research aimed at making the model better. The code is in `lab.py`.
 - **Bucket sources:** your 20 stocks; sector ETFs (Disinflation: XLK, XLY, SMH, IWF; Reflation: XLE, XLB, XLI, XLF; Stagflation: GLD, XLU, TIP, DBC; Deflation: TLT, XLP, XLV, UUP); or **walk-forward picks**, where every January getETF re-ranks your stocks and the ETFs using only the previous 5 years and keeps the 5 names that fit each quad best.
 - **Scoring:** the original BUY/SELL votes; **relative strength** (each bucket's 10, 20, 40 or 60-day return minus the average of all four buckets); or the GDP/CPI quad.
 - **Smoothing** of 1, 5, 10 or 20 days, holding the top 1 or top 2 buckets.
-- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; **volatility targeting** (invest 15% ÷ the portfolio's annualized volatility over the past 20 days, never more than 100%); fully invested when VIX is above VIX3M.
+- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; **volatility targeting** (invest 15% ÷ the portfolio's annualized volatility over the past 20 days, never more than 100%); half invested when the CBOE SKEW index (the price of crash protection) is in the top 20% of its past year (**Skew cut**); half invested when 9-day VIX is above 30-day VIX, meaning short-term options are priced for trouble (**Stress cut**); fully invested when VIX is above VIX3M. The machine-learning model also gets 9-day vs 30-day VIX, VVIX (the volatility of VIX) and SKEW as inputs.
 
 The best version is chosen using **2010-2018 only** and then graded on **2019 onward**, years it never saw. By default the winner can only come from the sector ETFs or the walk-forward picks: your 20 stocks were chosen with data that includes the test years, so they're shown for comparison but can't win unless you switch **Pick the winner from** to include them. If FRED can't be reached from the server, the GDP/CPI quad uses the saved copy in `macro_data.csv`. The tab shows that version against buy & hold QQQ and SPY and holding all 4 buckets equally, all 120+ versions with their before and after results, how well the 2010-2018 ranking predicted the 2019+ ranking, a luck test, this year's walk-forward buckets, and **today's pick**: which buckets and tickers the optimized model holds now and how much is invested. It also tests **the simple version**, holding all four buckets equally, with and without the gamma cut and volatility targeting. Nothing there is chosen by the optimizer, so its 2019+ numbers aren't inflated by picking the best of many.
 
 **5. Machine-learning version.** Click **Train and test the model** (about a minute the first time). A gradient-boosting model from scikit-learn predicts which bucket will beat the other three over the next 21 trading days. It uses only what was known each day: relative strength over 10, 20 and 60 days, 20-day volatility, the share of BUY votes, VIX vs VIX3M, dealer gamma (from the day before) and the GDP/CPI quad. It's walk-forward: every January it's retrained on earlier years only, leaving a one-month gap so no answer leaks into training, then it holds the 2 buckets it likes best (5-day average of its predictions) for that year. It runs on the walk-forward buckets and on the sector ETFs, never on your current 20 stocks, so there's no hindsight. The tab shows its results for 2013-2018 and 2019+ against holding all four buckets and QQQ, a luck test, and how well its predictions lined up with what happened each year.
+
+## Options tab
+
+Built from **free Yahoo Finance option chains** (every expiration in the next 45 days). Pick SPY, QQQ, the S&P 500 index (^SPX), the Nasdaq 100 (^NDX), IWM, VIX, or type any ticker with listed options, and choose which expirations to count (all, the nearest only, this week, this month).
+
+**How dealer gamma works.** Options dealers hedge to stay neutral. With **positive gamma** they sell rallies and buy dips, which dampens moves; with **negative gamma** they do the opposite, which amplifies moves. Gamma exposure per strike is
+
+$$\text{GEX} = \Gamma \times \text{open interest} \times 100 \times S^2 \times 1\%$$
+
+counted positive for calls and negative for puts (the usual public assumption that customers buy puts and sell calls; real dealer positions aren't public). Gamma comes from the Black-76 model using each expiration's forward price from put-call parity and a smoothed implied volatility from bid/ask prices.
+
+1. **Key levels and plan:** price, whether dealer gamma is positive or negative here, the **gamma flip** (where total gamma crosses zero), the **call wall** above and **put wall** below (biggest call and put gamma), the one-day expected move from option prices, and a plain-English list of levels to watch, including VIX's most negative gamma strike and upcoming expirations. A chart of the last two sessions' 5-minute bars shows these levels plus the previous session's volume profile (**value area high and low**, where 70% of volume traded, and the **point of control**, the busiest price). Order flow (footprint charts) needs paid tick data, so it isn't included.
+2. **Gamma by strike:** dealer gamma, open interest or today's volume per strike, calls and puts split or netted, and the biggest strikes.
+3. **Gamma profile and 3D gamma surface:** total dealer gamma if price moved, and how that changes over the next 10 days as expirations roll off.
+4. **Heatmap:** dealer gamma by strike and expiration.
+5. **Implied volatility:** the smile for chosen expirations, the term structure with put skew (25-delta put minus call volatility), and a 3D volatility surface.
+6. **VIX options gamma:** by strike and a strike-by-expiration heatmap (VIX options are priced off VIX futures, so forwards come from put-call parity).
+7. **History:** the levels saved by the daily job each morning, so they can be studied over time.
+
+Limits: Yahoo quotes can be delayed, open interest updates once a day, and there's no free history of option chains, so these levels can't be backtested until the daily job has saved months of them.
 
 ## Tracker tab
 
@@ -115,6 +138,8 @@ The best version is chosen using **2010-2018 only** and then graded on **2019 on
 | Lab's optimized pick | Walk-forward buckets, 60-day relative strength, 10-day smoothing, top 2 buckets, plus Macro check and Fear buy |
 
 Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after each signal and pay 5 basis points; cash earns the T-bill rate. The tab shows the growth of $10,000, each portfolio's return and worst drop, what each one holds now, and the latest readings (regime, dealer gamma, VIX vs VIX3M, GDP/CPI quad and upcoming expirations).
+
+**The pre-market plan.** Every weekday at 13:15 UTC (8:15 am New York time in winter, 9:15 in summer), the job downloads the option chains for SPY, QQQ, SPX and VIX, works out the levels above, saves them to `levels_history.csv` and `gex_history.csv`, shows them at the top of the Options tab, and posts them as a comment on the **Daily pre-market plan** issue, so GitHub emails them to you. To run it now: **Actions → Daily update → Run workflow**, then pick **plan**.
 
 **The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions runs `daily.py` (set up in `.github/workflows/daily.yml`). It refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow**.
 
@@ -204,7 +229,10 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `streamlit_app.py` | The website. Streamlit runs this file. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
-| `daily.py` | The daily job: refreshes the economic data, updates the paper tracker and writes alerts. |
+| `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |
+| `options_lab.py` | Options math: option chains, implied volatility, dealer gamma, flip and walls, surfaces, volume profile and the plan text. |
+| `options_tab.py` | The Options tab of the website. |
+| `levels_history.csv` / `gex_history.csv` | Each morning's levels and gamma by strike (written by the daily job). |
 | `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening. |
 | `tracker.csv` | Growth of $10,000 for each paper portfolio since Nov 30, 2026 (written by the daily job). |
 | `status.json` | The latest readings and holdings (written by the daily job). |

@@ -7,10 +7,19 @@ Daily job. GitHub Actions runs this every weekday evening after the US market cl
 3. Writes alert.md when something worth knowing happened. The workflow turns that file into a
    GitHub issue, which GitHub sends to you by email and to the GitHub phone app.
 
-Run it yourself with:  python daily.py
+Every weekday morning before the open it also runs with --plan: it downloads the option
+chains for SPY, QQQ, SPX and VIX, works out the levels to watch (gamma flip, call and put
+walls, volume-profile levels, expected move), saves them to levels_history.csv and
+gex_history.csv, and writes plan.md, which the workflow posts to the "Daily pre-market plan"
+issue so GitHub emails it to you.
+
+Run it yourself with:  python daily.py          (evening update)
+                       python daily.py --plan   (pre-market plan)
 """
 import json
+import math
 import os
+import sys
 import time
 
 import numpy as np
@@ -19,12 +28,17 @@ import requests
 import yfinance as yf
 
 import lab
+import options_lab as ol
 import regime_model as rm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRACKER_FILE = os.path.join(HERE, "tracker.csv")
 STATUS_FILE = os.path.join(HERE, "status.json")
 ALERT_FILE = os.path.join(HERE, "alert.md")
+PLAN_FILE = os.path.join(HERE, "plan.md")
+LEVELS_FILE = os.path.join(HERE, "levels_history.csv")
+GEX_FILE = os.path.join(HERE, "gex_history.csv")
+PLAN_TICKERS = ["SPY", "QQQ", "^SPX", "^VIX"]
 SITE = "https://jose-regime-model.streamlit.app"
 
 
@@ -136,6 +150,106 @@ def next_business_days(day, n):
     return out
 
 
+def clean(x):
+    """JSON-safe numbers (no NaN, no numpy types)."""
+    if isinstance(x, dict):
+        return {k: clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [clean(v) for v in x]
+    if isinstance(x, (np.bool_, bool)):
+        return bool(x)
+    if isinstance(x, (np.integer,)):
+        return int(x)
+    if isinstance(x, (float, np.floating)):
+        return None if not math.isfinite(float(x)) else round(float(x), 4)
+    return x
+
+
+def save_rows(path, rows, keys):
+    """Append rows to a CSV, replacing any earlier rows for the same date and ticker."""
+    new = pd.DataFrame(rows)
+    if new.empty:
+        return
+    if os.path.exists(path):
+        old = pd.read_csv(path)
+        old = old[~old.set_index(keys).index.isin(new.set_index(keys).index)]
+        new = pd.concat([old, new], ignore_index=True)
+    new.sort_values(keys).to_csv(path, index=False, float_format="%.4f", lineterminator="\n")
+
+
+def build_plan():
+    """Pre-market plan from this morning's option chains and the last sessions' volume."""
+    now = pd.Timestamp.now(tz="America/New_York")
+    today = now.normalize().tz_localize(None)
+    date = f"{today:%Y-%m-%d}"
+    chains, levels = {}, {}
+    for t in PLAN_TICKERS:
+        try:
+            chain, info = ol.fetch_chain(t, max_days=45, max_expirations=20 if t == "^SPX" else 24)
+            c = ol.prepare(chain, info)
+            chains[t], levels[t] = (c, info), ol.key_levels(c, info)
+        except Exception as err:
+            print(f"Options for {t} failed: {err}")
+    if not levels:
+        raise RuntimeError("No option chains downloaded")
+    cal = lab.expiration_calendar(today.year, today.year + 1)
+    soon = cal[(cal["Date"] >= today) & (cal["Date"] <= today + pd.Timedelta(days=4))]
+    soon = [(f"{d:%a %b %d}", e) for d, e in zip(soon["Date"], soon["Event"])]
+    bars = {}
+    for t in ("SPY", "QQQ"):
+        try:
+            bars[t] = ol.fetch_bars(t, days=10)
+        except Exception as err:
+            print(f"Bars for {t} failed: {err}")
+    vix = levels.get("^VIX")
+    lines, hist_rows, gex_rows = {}, [], []
+    for t, (c, info) in chains.items():
+        lv = levels[t]
+        vp, scale = {}, 1.0
+        etf = ol.INDEX_ETF.get(t, t)
+        if t != "^VIX" and etf in bars and len(bars[etf]):
+            vp = ol.session_levels(bars[etf])
+            scale = info["spot"] / float(bars[etf]["Close"].iloc[-1]) if etf != t else 1.0
+        if t != "^VIX":
+            lines[t] = ol.plan_lines(lv, vp, vix, soon, scale)
+        prev = vp.get("prev", {})
+        hist_rows.append({
+            "date": date, "ticker": t, "spot": lv["spot"], "flip": lv["flip"],
+            "call_wall": lv["call_wall_above"], "put_wall": lv["put_wall_below"],
+            "max_pos_strike": lv["max_pos_strike"], "max_neg_strike": lv["max_neg_strike"],
+            "net_gex_bn": lv["net_gex_bn"], "gamma_at_spot_bn": lv["gamma_at_spot_bn"],
+            "atm_iv_30d": lv["atm_iv_30d"], "skew_30d": lv["skew_30d"],
+            "day_move": lv["day_move"],
+            "vah": prev.get("vah", np.nan) * scale, "val": prev.get("val", np.nan) * scale,
+            "poc": prev.get("poc", np.nan) * scale})
+        width = 0.6 if t == "^VIX" else (0.04 if t == "^SPX" else 0.05)
+        bs = ol.by_strike(c, info["spot"] * (1 - width), info["spot"] * (1 + width))
+        gex_rows += [{"date": date, "ticker": t, "strike": k, "gex_net_m": v / 1e6}
+                     for k, v in bs["gex_net"].items()]
+    save_rows(LEVELS_FILE, hist_rows, ["date", "ticker"])
+    save_rows(GEX_FILE, gex_rows, ["date", "ticker", "strike"])
+
+    status = {}
+    if os.path.exists(STATUS_FILE):
+        with open(STATUS_FILE) as f:
+            status = json.load(f)
+    status["plan"] = clean({"date": date, "made": f"{now:%Y-%m-%d %H:%M} ET", "lines": lines,
+                            "levels": {t: lv for t, lv in levels.items()}})
+    with open(STATUS_FILE, "w") as f:
+        json.dump(status, f, indent=2)
+        f.write("\n")
+
+    md = [f"## Pre-market plan for {today:%A, %B %d, %Y}", ""]
+    for t, ls in lines.items():
+        md += [f"### {t}", *[f"- {x}" for x in ls], ""]
+    md += ["Levels from this morning's Yahoo option chains (open interest as of the last "
+           "close) and the last sessions' 5-minute volume. Rules-based summary, not advice.",
+           "", f"Charts: {SITE}/?tab=Options"]
+    with open(PLAN_FILE, "w") as f:
+        f.write("\n".join(md) + "\n")
+    print("\n".join(md))
+
+
 def main():
     gdp, cpi, macro_source = refresh_macro()
 
@@ -230,6 +344,8 @@ def main():
             already.add(key)
     status["expirations_alerted"] = sorted(already)[-20:]
 
+    if prev.get("plan"):
+        status["plan"] = prev["plan"]
     with open(STATUS_FILE, "w") as f:
         json.dump(status, f, indent=2)
         f.write("\n")
@@ -252,4 +368,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--plan" in sys.argv:
+        build_plan()
+    else:
+        main()

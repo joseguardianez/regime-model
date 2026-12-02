@@ -172,16 +172,27 @@ def save_rows(path, rows, keys):
         return
     if os.path.exists(path):
         old = pd.read_csv(path)
-        old = old[~old.set_index(keys).index.isin(new.set_index(keys).index)]
+        same = ["date", "ticker"]
+        old = old[~old.set_index(same).index.isin(new.set_index(same).index)]
         new = pd.concat([old, new], ignore_index=True)
     new.sort_values(keys).to_csv(path, index=False, float_format="%.4f", lineterminator="\n")
 
 
-def build_plan():
-    """Pre-market plan from this morning's option chains and the last sessions' volume."""
+def build_plan(force=False):
+    """Plan from today's option chains and the last sessions' volume. Yahoo only shows open
+    interest during market hours, so this posts only when real open interest is there, and
+    only once a day (unless force=True)."""
     now = pd.Timestamp.now(tz="America/New_York")
     today = now.normalize().tz_localize(None)
     date = f"{today:%Y-%m-%d}"
+    status = {}
+    if os.path.exists(STATUS_FILE):
+        with open(STATUS_FILE) as f:
+            status = json.load(f)
+    done = status.get("plan", {})
+    if not force and done.get("date") == date and done.get("valid"):
+        print("Today's plan was already posted.")
+        return
     chains, levels = {}, {}
     for t in PLAN_TICKERS:
         try:
@@ -192,6 +203,10 @@ def build_plan():
             print(f"Options for {t} failed: {err}")
     if not levels:
         raise RuntimeError("No option chains downloaded")
+    if not any(levels[t]["oi_ok"] for t in levels if t != "^VIX"):
+        print("Yahoo isn't showing open interest yet (it reports zero before the open). "
+              "No plan this run; the next run will try again.")
+        return
     cal = lab.expiration_calendar(today.year, today.year + 1)
     soon = cal[(cal["Date"] >= today) & (cal["Date"] <= today + pd.Timedelta(days=4))]
     soon = [(f"{d:%a %b %d}", e) for d, e in zip(soon["Date"], soon["Event"])]
@@ -205,6 +220,9 @@ def build_plan():
     lines, hist_rows, gex_rows = {}, [], []
     for t, (c, info) in chains.items():
         lv = levels[t]
+        if not lv["oi_ok"]:
+            print(f"{t}: no open interest yet, left out")
+            continue
         vp, scale = {}, 1.0
         etf = ol.INDEX_ETF.get(t, t)
         if t != "^VIX" and etf in bars and len(bars[etf]):
@@ -229,21 +247,19 @@ def build_plan():
     save_rows(LEVELS_FILE, hist_rows, ["date", "ticker"])
     save_rows(GEX_FILE, gex_rows, ["date", "ticker", "strike"])
 
-    status = {}
-    if os.path.exists(STATUS_FILE):
-        with open(STATUS_FILE) as f:
-            status = json.load(f)
     status["plan"] = clean({"date": date, "made": f"{now:%Y-%m-%d %H:%M} ET", "lines": lines,
-                            "levels": {t: lv for t, lv in levels.items()}})
+                            "levels": {t: lv for t, lv in levels.items() if lv["oi_ok"]},
+                            "valid": True})
     with open(STATUS_FILE, "w") as f:
         json.dump(status, f, indent=2)
         f.write("\n")
 
-    md = [f"## Pre-market plan for {today:%A, %B %d, %Y}", ""]
+    when = "Pre-market" if now.hour < 9 or (now.hour == 9 and now.minute < 30) else "Opening"
+    md = [f"## {when} plan for {today:%A, %B %d, %Y} ({now:%H:%M} New York time)", ""]
     for t, ls in lines.items():
         md += [f"### {t}", *[f"- {x}" for x in ls], ""]
-    md += ["Levels from this morning's Yahoo option chains (open interest as of the last "
-           "close) and the last sessions' 5-minute volume. Rules-based summary, not advice.",
+    md += ["Levels from Yahoo option chains (open interest from the last close) and the last "
+           "sessions' 5-minute volume. Rules-based summary, not advice.",
            "", f"Charts: {SITE}/?tab=Options"]
     with open(PLAN_FILE, "w") as f:
         f.write("\n".join(md) + "\n")
@@ -369,6 +385,6 @@ def main():
 
 if __name__ == "__main__":
     if "--plan" in sys.argv:
-        build_plan()
+        build_plan(force="--force" in sys.argv)
     else:
         main()

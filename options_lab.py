@@ -246,6 +246,15 @@ def prepare(chain, info, now=None):
     return c.reset_index(drop=True)
 
 
+def oi_ok(c, min_share=0.2, min_total=1000):
+    """Yahoo shows zero open interest outside market hours (before the open). Gamma levels are
+    only meaningful when real open interest is there."""
+    if c is None or len(c) == 0:
+        return False
+    oi = c["openInterest"]
+    return bool((oi > 0).mean() >= min_share and oi.sum() >= min_total)
+
+
 # ----------------------------------------------------------------------------------
 # Gamma: by strike, totals, flip, walls, surface, heatmap
 # ----------------------------------------------------------------------------------
@@ -415,7 +424,14 @@ def key_levels(c, info, scope_days=None):
         "front_move": float(front["move"]) if front is not None else np.nan,
         "day_move": spot * iv_at_days(ts, 7) / math.sqrt(252) if len(ts) else np.nan,
     }
-    lv["positive_gamma"] = lv["gamma_at_spot_bn"] > 0
+    lv["oi_ok"] = oi_ok(c)
+    if not lv["oi_ok"]:                 # no open interest: no gamma levels, only volatility
+        for k in ("flip", "call_wall", "put_wall", "call_wall_above", "put_wall_below",
+                  "max_pos_strike", "max_neg_strike"):
+            lv[k] = None
+        for k in ("net_gex_bn", "call_gex_bn", "put_gex_bn", "gamma_at_spot_bn"):
+            lv[k] = np.nan
+    lv["positive_gamma"] = bool(lv["gamma_at_spot_bn"] > 0)
     return lv
 
 
@@ -504,6 +520,17 @@ def plan_lines(lv, vp=None, vix=None, expirations=None, scale=1.0):
     t, s = lv["ticker"], lv["spot"]
     nd = 0 if s > 1000 else 2
     pos = lv["positive_gamma"]
+    if not lv.get("oi_ok", True):
+        out = [f"**{t} {_f(s, nd)}**: no open interest from Yahoo yet, so no gamma levels."]
+        if vp and vp.get("prev"):
+            p = vp["prev"]
+            out.append(f"**Last session's volume profile ({p['date']})**: value area "
+                       f"{_f(p['val'] * scale, nd)}–{_f(p['vah'] * scale, nd)}, busiest price "
+                       f"{_f(p['poc'] * scale, nd)}.")
+        if np.isfinite(lv.get("day_move", np.nan)):
+            out.append(f"**Expected move for one day:** about ±{_f(lv['day_move'], nd)} "
+                       f"(±{lv['day_move'] / s:.1%}).")
+        return out
     out = [f"**{t} {_f(s, nd)}**: dealer gamma is **{'positive' if pos else 'negative'}** here "
            f"(about ${lv['gamma_at_spot_bn']:+.2f}bn per 1% move). "
            + ("Dealers trade against moves, so swings tend to be smaller."
@@ -530,7 +557,7 @@ def plan_lines(lv, vp=None, vix=None, expirations=None, scale=1.0):
     if np.isfinite(lv.get("atm_iv_30d", np.nan)):
         out.append(f"**Volatility:** 30-day at-the-money {lv['atm_iv_30d']:.1%}; put skew "
                    f"{lv['skew_30d'] * 100:+.1f} points (how much more puts cost than calls).")
-    if vix:
+    if vix and vix.get("oi_ok", True):
         k = vix.get("max_neg_strike")
         line = f"**VIX {vix['spot']:.2f}**"
         if k:

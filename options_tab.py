@@ -92,9 +92,10 @@ def render(yahoo_url):
             "a year) but didn't reliably predict direction.")
 
     plan = (read_json("status.json") or {}).get("plan")
-    if plan:
-        st.subheader(f"This morning's plan ({plan.get('date', '')})")
-        st.caption("Written by the daily job before the open from that morning's open interest.")
+    if plan and plan.get("valid") and plan.get("lines"):
+        st.subheader(f"Today's plan ({plan.get('date', '')}, made {plan.get('made', '')})")
+        st.caption("Written by the daily job from Yahoo's option chains once open interest is "
+                   "published, and emailed to you.")
         cols = st.columns(len(plan["lines"]))
         for col, (t, lines) in zip(cols, plan["lines"].items()):
             with col:
@@ -126,6 +127,22 @@ def render(yahoo_url):
     c = scope_filter(c_all, scope_days)
     lv = ol.key_levels(c_all, info)
     lv_scope = ol.key_levels(c, info)
+    has_oi = lv["oi_ok"]
+    if not has_oi:
+        st.warning(f"Yahoo is showing **zero open interest** for {ticker} right now (it does "
+                   "this outside market hours, usually until the open), so dealer gamma, the "
+                   "gamma flip and the walls can't be calculated. Volatility and volume levels "
+                   "below are still real. Last saved gamma levels:")
+        saved = read_csv("levels_history.csv")
+        if saved is not None and (saved["ticker"] == ticker).any():
+            last = saved[saved["ticker"] == ticker].sort_values("date").tail(5)
+            st.dataframe(last[["date", "spot", "flip", "call_wall", "put_wall",
+                               "gamma_at_spot_bn"]].rename(columns={
+                "date": "Date", "spot": "Price", "flip": "Gamma flip", "call_wall": "Call wall",
+                "put_wall": "Put wall", "gamma_at_spot_bn": "Gamma at price ($bn)"}),
+                hide_index=True, width="stretch")
+        else:
+            st.caption("None saved yet; the daily job saves them each trading day.")
     st.caption(f"[{ticker} on Yahoo Finance ↗]({yahoo_url(ticker)}) · price {spot:,.{nd}f} "
                f"(last close/quote) · chain downloaded {info['asof']:%b %d %H:%M} New York time · "
                f"{c_all['expiration'].nunique()} expirations, {len(c_all):,} contracts. Yahoo "
@@ -147,19 +164,26 @@ def render(yahoo_url):
     st.subheader(f"1. Key levels for {ticker}")
     m = st.columns(6)
     m[0].metric("Price", f"{spot:,.{nd}f}")
-    m[1].metric("Dealer gamma here", "positive" if lv["positive_gamma"] else "negative",
-                f"${lv['gamma_at_spot_bn']:+.2f}bn per 1%", delta_color="off")
-    m[2].metric("Gamma flip", "none nearby" if lv["flip"] is None else f"{lv['flip']:,.{nd}f}",
-                None if lv["flip"] is None else f"{lv['flip'] / spot - 1:+.1%} from price",
-                delta_color="off")
-    m[3].metric("Call wall (above)", f"{lv['call_wall_above']:,.{nd}f}"
-                if lv["call_wall_above"] else "n/a")
-    m[4].metric("Put wall (below)", f"{lv['put_wall_below']:,.{nd}f}"
-                if lv["put_wall_below"] else "n/a")
-    m[5].metric("1-day expected move", f"±{lv['day_move']:,.{nd}f}"
-                if np.isfinite(lv["day_move"]) else "n/a",
-                f"±{lv['day_move'] / spot:.1%}" if np.isfinite(lv["day_move"]) else None,
-                delta_color="off")
+    if not has_oi:
+        m[1].metric("Dealer gamma here", "n/a", "no open interest yet", delta_color="off")
+        m[2].metric("30-day ATM volatility", f"{lv['atm_iv_30d']:.1%}"
+                    if np.isfinite(lv["atm_iv_30d"]) else "n/a")
+        m[3].metric("1-day expected move", f"±{lv['day_move']:,.{nd}f}"
+                    if np.isfinite(lv["day_move"]) else "n/a")
+    else:
+        m[1].metric("Dealer gamma here", "positive" if lv["positive_gamma"] else "negative",
+                    f"${lv['gamma_at_spot_bn']:+.2f}bn per 1%", delta_color="off")
+        m[2].metric("Gamma flip", "none nearby" if lv["flip"] is None else f"{lv['flip']:,.{nd}f}",
+                    None if lv["flip"] is None else f"{lv['flip'] / spot - 1:+.1%} from price",
+                    delta_color="off")
+        m[3].metric("Call wall (above)", f"{lv['call_wall_above']:,.{nd}f}"
+                    if lv["call_wall_above"] else "n/a")
+        m[4].metric("Put wall (below)", f"{lv['put_wall_below']:,.{nd}f}"
+                    if lv["put_wall_below"] else "n/a")
+        m[5].metric("1-day expected move", f"±{lv['day_move']:,.{nd}f}"
+                    if np.isfinite(lv["day_move"]) else "n/a",
+                    f"±{lv['day_move'] / spot:.1%}" if np.isfinite(lv["day_move"]) else None,
+                    delta_color="off")
 
     vix_lv = None
     if ticker != "^VIX":
@@ -189,8 +213,8 @@ def render(yahoo_url):
             hline(fig, p["vah"] * scale, "VAH", BLUE, "dot", 1, 1)
             hline(fig, p["val"] * scale, "VAL", BLUE, "dot", 1, 1)
             hline(fig, p["poc"] * scale, "POC", BLUE, "solid", 1, 1)
-        lo_ = min(b["Low"].min(), *(x for x in (lv["put_wall_below"],) if x)) * 0.998
-        hi_ = max(b["High"].max(), *(x for x in (lv["call_wall_above"],) if x)) * 1.002
+        lo_ = min([float(b["Low"].min())] + [x for x in (lv["put_wall_below"],) if x]) * 0.998
+        hi_ = max([float(b["High"].max())] + [x for x in (lv["call_wall_above"],) if x]) * 1.002
         fig.update_yaxes(range=[lo_, hi_], row=1, col=1)
         fig.update_xaxes(rangebreaks=[dict(bounds=[16, 9.5], pattern="hour"),
                                       dict(bounds=["sat", "mon"])], rangeslider_visible=False)
@@ -203,105 +227,110 @@ def render(yahoo_url):
                    "volume traded) and busiest price. Order flow (like his footprint chart) "
                    "needs paid tick-by-tick data, so it isn't shown.")
 
-    # ---- Gamma by strike --------------------------------------------------------------------
-    st.subheader("2. Gamma by strike")
-    a1, a2, a3 = st.columns(3)
-    show = a1.radio("Show", ["Dealer gamma ($)", "Open interest (contracts)",
-                             "Today's volume (contracts)"], key="opt_show", horizontal=False)
-    rng = a2.slider("Strikes within ± % of price", 1, 25 if ticker == "^VIX" else 15,
-                    8 if ticker == "^VIX" else 5, key="opt_rng") / 100
-    split = a3.checkbox("Split calls and puts", True, key="opt_split")
-    bs = ol.by_strike(c, spot * (1 - rng), spot * (1 + rng))
-    if bs.empty:
-        st.info("No strikes in that range.")
+    rng = 0.08 if ticker == "^VIX" else 0.05
+    if not has_oi:
+        st.info("Sections 2–4 (gamma by strike, gamma surface, heatmap) need open interest and "
+                "will fill in once Yahoo publishes it.")
     else:
-        key = {"Dealer gamma ($)": "gex", "Open interest (contracts)": "openInterest",
-               "Today's volume (contracts)": "volume"}[show]
-        if key == "gex":
-            div, unit = ol.money_units(bs[["gex_call", "gex_put"]].to_numpy().ravel())
+        # ---- Gamma by strike --------------------------------------------------------------------
+        st.subheader("2. Gamma by strike")
+        a1, a2, a3 = st.columns(3)
+        show = a1.radio("Show", ["Dealer gamma ($)", "Open interest (contracts)",
+                                 "Today's volume (contracts)"], key="opt_show", horizontal=False)
+        rng = a2.slider("Strikes within ± % of price", 1, 25 if ticker == "^VIX" else 15,
+                        8 if ticker == "^VIX" else 5, key="opt_rng") / 100
+        split = a3.checkbox("Split calls and puts", True, key="opt_split")
+        bs = ol.by_strike(c, spot * (1 - rng), spot * (1 + rng))
+        if bs.empty:
+            st.info("No strikes in that range.")
         else:
-            div, unit = 1.0, "contracts"
-        calls = bs[f"{key}_call"] / div
-        puts = (bs[f"{key}_put"] / div) * (1 if key == "gex" else -1)
-        fig = go.Figure()
-        if split:
-            fig.add_trace(go.Bar(y=bs.index, x=calls, orientation="h", name="Calls",
-                                 marker_color=GREEN))
-            fig.add_trace(go.Bar(y=bs.index, x=puts, orientation="h", name="Puts",
-                                 marker_color=RED))
-        else:
-            net = calls + puts
-            fig.add_trace(go.Bar(y=bs.index, x=net, orientation="h", name="Net",
-                                 marker_color=np.where(net >= 0, GREEN, RED)))
-        fig.add_hline(y=spot, line_color="black", line_width=1.5,
-                      annotation_text=f"Price {spot:,.{nd}f}", annotation_position="bottom right")
+            key = {"Dealer gamma ($)": "gex", "Open interest (contracts)": "openInterest",
+                   "Today's volume (contracts)": "volume"}[show]
+            if key == "gex":
+                div, unit = ol.money_units(bs[["gex_call", "gex_put"]].to_numpy().ravel())
+            else:
+                div, unit = 1.0, "contracts"
+            calls = bs[f"{key}_call"] / div
+            puts = (bs[f"{key}_put"] / div) * (1 if key == "gex" else -1)
+            fig = go.Figure()
+            if split:
+                fig.add_trace(go.Bar(y=bs.index, x=calls, orientation="h", name="Calls",
+                                     marker_color=GREEN))
+                fig.add_trace(go.Bar(y=bs.index, x=puts, orientation="h", name="Puts",
+                                     marker_color=RED))
+            else:
+                net = calls + puts
+                fig.add_trace(go.Bar(y=bs.index, x=net, orientation="h", name="Net",
+                                     marker_color=np.where(net >= 0, GREEN, RED)))
+            fig.add_hline(y=spot, line_color="black", line_width=1.5,
+                          annotation_text=f"Price {spot:,.{nd}f}", annotation_position="bottom right")
+            if lv_scope["flip"]:
+                fig.add_hline(y=lv_scope["flip"], line_color=ORANGE, line_dash="dash",
+                              annotation_text="Gamma flip", annotation_position="top right")
+            fig.update_layout(barmode="relative", height=620, margin=dict(t=30),
+                              xaxis_title=f"{show.split(' (')[0]} ({unit})"
+                                          + (" per 1% move" if key == "gex" else "")
+                                          + ("; puts shown negative" if key != "gex" else ""),
+                              yaxis_title="Strike", legend=dict(orientation="h", y=1.04),
+                              title=f"{ticker}: {scope_name.lower()}")
+            st.plotly_chart(fig, width="stretch")
+            top = bs.assign(net=bs["gex_net"]).reindex(
+                bs["gex_net"].abs().sort_values(ascending=False).index[:8])
+            gdiv, gunit = ol.money_units(top[["gex_call", "gex_put", "net"]].to_numpy().ravel())
+            st.write("**Biggest strikes by net dealer gamma**")
+            st.dataframe(pd.DataFrame({
+                "Strike": top.index, f"Net gamma ({gunit})": (top["net"] / gdiv).round(2),
+                f"Calls ({gunit})": (top["gex_call"] / gdiv).round(2),
+                f"Puts ({gunit})": (top["gex_put"] / gdiv).round(2),
+                "Call open interest": top["openInterest_call"].astype(int),
+                "Put open interest": top["openInterest_put"].astype(int)}),
+                hide_index=True, width="stretch")
+
+        # ---- Gamma profile + 3D surface ----------------------------------------------------------
+        st.subheader("3. Gamma profile and 3D gamma surface")
+        width = 0.4 if ticker == "^VIX" else 0.06
+        prof = ol.gamma_profile(c, spot, width=width)
+        pdiv, punit = ol.money_units(prof.to_numpy())
+        fig = go.Figure(go.Scatter(x=prof.index, y=prof / pdiv, fill="tozeroy", name="Total gamma",
+                                   line_color=BLUE))
+        fig.add_vline(x=spot, line_color="black", annotation_text="Price")
         if lv_scope["flip"]:
-            fig.add_hline(y=lv_scope["flip"], line_color=ORANGE, line_dash="dash",
-                          annotation_text="Gamma flip", annotation_position="top right")
-        fig.update_layout(barmode="relative", height=620, margin=dict(t=30),
-                          xaxis_title=f"{show.split(' (')[0]} ({unit})"
-                                      + (" per 1% move" if key == "gex" else "")
-                                      + ("; puts shown negative" if key != "gex" else ""),
-                          yaxis_title="Strike", legend=dict(orientation="h", y=1.04),
-                          title=f"{ticker}: {scope_name.lower()}")
+            fig.add_vline(x=lv_scope["flip"], line_color=ORANGE, line_dash="dash",
+                          annotation_text="Flip")
+        fig.add_hline(y=0, line_color=GREY)
+        fig.update_layout(height=320, margin=dict(t=30), xaxis_title=f"If {ticker} were at...",
+                          yaxis_title=f"Total dealer gamma ({punit} per 1%)",
+                          title="Total dealer gamma at other prices (same volatility)")
         st.plotly_chart(fig, width="stretch")
-        top = bs.assign(net=bs["gex_net"]).reindex(
-            bs["gex_net"].abs().sort_values(ascending=False).index[:8])
-        gdiv, gunit = ol.money_units(top[["gex_call", "gex_put", "net"]].to_numpy().ravel())
-        st.write("**Biggest strikes by net dealer gamma**")
-        st.dataframe(pd.DataFrame({
-            "Strike": top.index, f"Net gamma ({gunit})": (top["net"] / gdiv).round(2),
-            f"Calls ({gunit})": (top["gex_call"] / gdiv).round(2),
-            f"Puts ({gunit})": (top["gex_put"] / gdiv).round(2),
-            "Call open interest": top["openInterest_call"].astype(int),
-            "Put open interest": top["openInterest_put"].astype(int)}),
-            hide_index=True, width="stretch")
+        surf = ol.gamma_surface(c, spot, width=width, n=41, days=10)
+        fig3 = go.Figure(go.Surface(z=surf.to_numpy(), x=surf.columns.to_numpy(),
+                                    y=surf.index.to_numpy(), colorscale="RdBu", cmid=0,
+                                    colorbar=dict(title="$bn")))
+        fig3.update_layout(height=560, margin=dict(t=30, l=0, r=0, b=0),
+                           title="3D: total dealer gamma by price (x) and days from now (y). Expiring "
+                                 "options drop out as days pass.",
+                           scene=dict(xaxis_title="Price", yaxis_title="Days from now",
+                                      zaxis_title="Gamma $bn per 1%"))
+        st.plotly_chart(fig3, width="stretch")
+        st.caption("Where the surface crosses zero is the gamma flip; watch how it moves as the "
+                   "nearest expirations roll off (big ones are monthly and quarterly expirations).")
 
-    # ---- Gamma profile + 3D surface ----------------------------------------------------------
-    st.subheader("3. Gamma profile and 3D gamma surface")
-    width = 0.4 if ticker == "^VIX" else 0.06
-    prof = ol.gamma_profile(c, spot, width=width)
-    pdiv, punit = ol.money_units(prof.to_numpy())
-    fig = go.Figure(go.Scatter(x=prof.index, y=prof / pdiv, fill="tozeroy", name="Total gamma",
-                               line_color=BLUE))
-    fig.add_vline(x=spot, line_color="black", annotation_text="Price")
-    if lv_scope["flip"]:
-        fig.add_vline(x=lv_scope["flip"], line_color=ORANGE, line_dash="dash",
-                      annotation_text="Flip")
-    fig.add_hline(y=0, line_color=GREY)
-    fig.update_layout(height=320, margin=dict(t=30), xaxis_title=f"If {ticker} were at...",
-                      yaxis_title=f"Total dealer gamma ({punit} per 1%)",
-                      title="Total dealer gamma at other prices (same volatility)")
-    st.plotly_chart(fig, width="stretch")
-    surf = ol.gamma_surface(c, spot, width=width, n=41, days=10)
-    fig3 = go.Figure(go.Surface(z=surf.to_numpy(), x=surf.columns.to_numpy(),
-                                y=surf.index.to_numpy(), colorscale="RdBu", cmid=0,
-                                colorbar=dict(title="$bn")))
-    fig3.update_layout(height=560, margin=dict(t=30, l=0, r=0, b=0),
-                       title="3D: total dealer gamma by price (x) and days from now (y). Expiring "
-                             "options drop out as days pass.",
-                       scene=dict(xaxis_title="Price", yaxis_title="Days from now",
-                                  zaxis_title="Gamma $bn per 1%"))
-    st.plotly_chart(fig3, width="stretch")
-    st.caption("Where the surface crosses zero is the gamma flip; watch how it moves as the "
-               "nearest expirations roll off (big ones are monthly and quarterly expirations).")
-
-    # ---- Heatmap -----------------------------------------------------------------------------
-    st.subheader("4. Heatmap: dealer gamma by strike and expiration")
-    hm = ol.gex_heatmap(c_all, spot, width=rng, max_exp=12)
-    if not hm.empty:
-        hdiv, hunit = ol.money_units(hm.to_numpy().ravel() * 1e6)
-        z = hm.to_numpy() * 1e6 / hdiv
-        lim = float(np.nanmax(np.abs(z))) or 1
-        fig = go.Figure(go.Heatmap(z=z, x=[f"{d:%b %d}" for d in hm.columns],
-                                   y=hm.index, colorscale="RdBu", zmin=-lim, zmax=lim,
-                                   colorbar=dict(title=hunit),
-                                   text=np.round(z, 2), texttemplate="%{text}",
-                                   textfont_size=9))
-        fig.add_hline(y=spot, line_color="black")
-        fig.update_layout(height=640, margin=dict(t=30), xaxis_title="Expiration",
-                          yaxis_title="Strike", title=f"{ticker}: net dealer gamma per 1% move")
-        st.plotly_chart(fig, width="stretch")
+        # ---- Heatmap -----------------------------------------------------------------------------
+        st.subheader("4. Heatmap: dealer gamma by strike and expiration")
+        hm = ol.gex_heatmap(c_all, spot, width=rng, max_exp=12)
+        if not hm.empty:
+            hdiv, hunit = ol.money_units(hm.to_numpy().ravel() * 1e6)
+            z = hm.to_numpy() * 1e6 / hdiv
+            lim = float(np.nanmax(np.abs(z))) or 1
+            fig = go.Figure(go.Heatmap(z=z, x=[f"{d:%b %d}" for d in hm.columns],
+                                       y=hm.index, colorscale="RdBu", zmin=-lim, zmax=lim,
+                                       colorbar=dict(title=hunit),
+                                       text=np.round(z, 2), texttemplate="%{text}",
+                                       textfont_size=9))
+            fig.add_hline(y=spot, line_color="black")
+            fig.update_layout(height=640, margin=dict(t=30), xaxis_title="Expiration",
+                              yaxis_title="Strike", title=f"{ticker}: net dealer gamma per 1% move")
+            st.plotly_chart(fig, width="stretch")
 
     # ---- Volatility --------------------------------------------------------------------------
     st.subheader("5. Implied volatility: smile, term structure, skew and surface")
@@ -353,6 +382,8 @@ def render(yahoo_url):
         st.subheader("6. VIX options gamma")
         try:
             vc, vinfo = load_options("^VIX")
+            if not ol.oi_ok(vc):
+                raise RuntimeError("no VIX open interest yet")
             vb = ol.by_strike(vc, 8, 60)
             vdiv, vunit = ol.money_units(vb["gex_net"].to_numpy())
             fig = go.Figure(go.Bar(x=vb.index, y=vb["gex_net"] / vdiv,
@@ -381,7 +412,7 @@ def render(yahoo_url):
             st.caption("VIX options are priced off VIX futures, so the forward for each "
                        "expiration comes from put-call parity, not the VIX index itself.")
         except Exception as err:
-            st.info(f"VIX options unavailable right now ({type(err).__name__}).")
+            st.info(f"VIX options gamma unavailable right now ({err}).")
 
     # ---- History from the daily job -------------------------------------------------------------
     st.subheader("7. History (saved by the daily job every morning)")

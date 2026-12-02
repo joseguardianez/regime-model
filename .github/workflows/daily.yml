@@ -1,19 +1,34 @@
 name: Daily update
 
-# Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer),
-# after the US market closes. You can also run it any time from the Actions tab.
+# Two runs every weekday (times in UTC):
+#   13:15 = 8:15 am New York in winter (9:15 in summer): pre-market plan from fresh open interest
+#   22:30 = 5:30 pm New York in winter (6:30 in summer): tracker, status, economic data, alerts
+# You can also run either one any time from the Actions tab.
 on:
   schedule:
+    - cron: "15 13 * * 1-5"
     - cron: "30 22 * * 1-5"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "Which run"
+        type: choice
+        options: [evening, plan]
+        default: evening
 
 permissions:
   contents: write
   issues: write
 
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      PLAN: ${{ (github.event.schedule == '15 13 * * 1-5' || inputs.mode == 'plan') && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v5
 
@@ -22,18 +37,28 @@ jobs:
           python-version: "3.12"
 
       - name: Install packages
-        run: pip install pandas numpy yfinance requests
+        run: pip install pandas numpy scipy yfinance requests
+
+      - name: Pre-market plan
+        if: env.PLAN == 'yes'
+        run: python daily.py --plan
 
       - name: Refresh data, update the tracker and check for alerts
+        if: env.PLAN != 'yes'
         run: python daily.py
 
       - name: Save the results to the repo
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tracker.csv status.json macro_data.csv
-          git diff --cached --quiet || git commit -m "Daily update: tracker, status and economic data"
-          git push
+          for f in tracker.csv status.json macro_data.csv levels_history.csv gex_history.csv; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "Daily update: $([ "$PLAN" = yes ] && echo 'pre-market plan' || echo 'tracker, status and economic data')"
+            git pull --rebase
+            git push
+          fi
 
       - name: Send the alert as a GitHub issue
         if: hashFiles('alert.md') != ''
@@ -46,3 +71,17 @@ jobs:
           done
           tail -n +3 alert.md > body.md
           gh issue create --title "$(head -n 1 alert.md)" --body-file body.md --label alert
+
+      - name: Post the pre-market plan
+        if: hashFiles('plan.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create plan --color 0E8A16 --description "Daily pre-market plan" 2>/dev/null || true
+          n=$(gh issue list --label plan --state open --json number -q '.[0].number')
+          if [ -z "$n" ]; then
+            gh issue create --title "Daily pre-market plan" --label plan \
+              --body "Every weekday before the open, the daily job posts the levels to watch here as a comment. Watch this issue to get them by email."
+            n=$(gh issue list --label plan --state open --json number -q '.[0].number')
+          fi
+          gh issue comment "$n" --body-file plan.md

@@ -7,8 +7,8 @@
     "Stagflation": 0.305,
     "Deflation": 0.674
   },
-  "gex_bn": 3.59,
-  "gex_date": "2026-12-02",
+  "gex_bn": 2.87,
+  "gex_date": "2026-12-03",
   "gamma": "positive",
   "vix_vs_vix3m_5d": 0.943,
   "fear": false,
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.6727766486475761
+      "invested": 0.672778829484022
     },
     "Lab's optimized pick": {
       "buckets": {
@@ -161,9 +161,9 @@
     }
   },
   "tracker": {
-    "Four buckets, equal weight": 10138.24,
-    "Four buckets + gamma cut": 10138.24,
-    "Four buckets + vol target": 10094.65,
+    "Four buckets, equal weight": 10138.31,
+    "Four buckets + gamma cut": 10138.31,
+    "Four buckets + vol target": 10094.7,
     "Lab's optimized pick": 10135.81,
     "Buy & hold QQQ": 10212.87,
     "Buy & hold SPY": 10085.41

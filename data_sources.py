@@ -29,7 +29,10 @@ UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit
                     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"}
 
 # ---- Cboe ------------------------------------------------------------------------------------
-CBOE_URL = "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/{}_History.csv"
+CBOE_URLS = ["https://cdn.cboe.com/api/global/us_indices/daily_prices/{}_History.csv",
+             "https://cdn-api.cboe.com/api/global/us_indices/daily_prices/{}_History.csv"]
+CBOE_HEADERS = {**UA, "Accept": "text/csv,*/*", "Referer": "https://www.cboe.com/",
+                "Origin": "https://www.cboe.com"}
 CBOE_START = "2006-01-03"
 CBOE_SERIES = {
     "COR1M": ("Implied correlation, 1 month",
@@ -74,17 +77,22 @@ FRED_EXTRA = {
 }
 
 
-def get(url, timeout=60, tries=3):
+def get(url, timeout=(10, 40), tries=2, headers=UA):
     err = None
     for attempt in range(tries):
         try:
-            r = requests.get(url, headers=UA, timeout=timeout)
+            r = requests.get(url, headers=headers, timeout=timeout)
             r.raise_for_status()
             return r.text
         except Exception as e:
             err = e
-            time.sleep(5 * (attempt + 1))
+            if attempt + 1 < tries:
+                time.sleep(3)
     raise RuntimeError(f"{url.split('/')[2]}: {type(err).__name__}")
+
+
+def log(msg):
+    print(msg, flush=True)
 
 
 def parse_cboe(text, ticker):
@@ -99,8 +107,18 @@ def parse_cboe(text, ticker):
     return s.loc[CBOE_START:].rename(ticker)
 
 
-def fetch_cboe(ticker):
-    return parse_cboe(get(CBOE_URL.format(ticker)), ticker)
+def fetch_cboe(ticker, timeout=(10, 40), tries=1):
+    """One Cboe index, trying both of Cboe's download addresses."""
+    errors = []
+    for url in CBOE_URLS:
+        try:
+            s = parse_cboe(get(url.format(ticker), timeout, tries, CBOE_HEADERS), ticker)
+            if len(s) > 20:
+                return s
+            errors.append("no data")
+        except Exception as err:
+            errors.append(str(err))
+    raise RuntimeError("; ".join(errors))
 
 
 def parse_oecd(text):
@@ -114,7 +132,7 @@ def parse_oecd(text):
 
 
 def fetch_oecd():
-    return parse_oecd(get(OECD_URL, timeout=120))
+    return parse_oecd(get(OECD_URL, timeout=(15, 120)))
 
 
 def parse_fred(text):
@@ -128,7 +146,7 @@ def fetch_fred(series_id):
     errors = []
     for url in FRED_URLS:
         try:
-            s = parse_fred(get(url.format(series_id), timeout=30, tries=2))
+            s = parse_fred(get(url.format(series_id), timeout=(10, 30), tries=1))
             if len(s) > 20:
                 return s
             errors.append("no data")
@@ -170,16 +188,20 @@ def refresh():
     report = []
     # Cboe
     old = load_cboe()
-    cols = {}
+    cols, failed = {}, 0
     for tk in CBOE_SERIES:
         try:
+            if failed >= 2 and not cols:
+                raise RuntimeError("skipped: Cboe isn't answering")
             s = fetch_cboe(tk)
             cols[tk] = merge(old[tk].dropna() if tk in old else None, s)
             report.append(f"{tk}: {len(s)} days through {s.index[-1]:%Y-%m-%d}")
         except Exception as err:
+            failed += 1
             if tk in old:
                 cols[tk] = old[tk].dropna()
             report.append(f"{tk}: kept saved copy ({err})")
+        log(report[-1])
     if cols:
         out = pd.DataFrame(cols).sort_index()
         out.index.name = "Date"
@@ -192,6 +214,7 @@ def refresh():
         report.append(f"OECD CLI/BCI/CCI: through {new.dropna(how='all').index[-1]:%Y-%m}")
     except Exception as err:
         report.append(f"OECD: kept saved copy ({err})")
+    log(report[-1])
     # FRED
     saved = load_fred_extra()
     series = {}
@@ -203,6 +226,7 @@ def refresh():
             if sid in saved:
                 series[sid] = saved[sid]
             report.append(f"{sid}: kept saved copy ({err})")
+        log(report[-1])
     if series:
         rows = [(d.strftime("%Y-%m-%d"), sid, v) for sid, s in series.items() for d, v in s.items()]
         pd.DataFrame(rows, columns=["date", "series", "value"]).to_csv(
@@ -211,6 +235,5 @@ def refresh():
 
 
 if __name__ == "__main__":
-    for line in refresh():
-        print(line)
+    refresh()
     sys.exit(0)

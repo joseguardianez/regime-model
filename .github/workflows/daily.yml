@@ -52,6 +52,7 @@ jobs:
       - name: Refresh the Cboe, OECD and FRED data files
         if: env.PLAN != 'yes'
         continue-on-error: true
+        timeout-minutes: 12
         run: python data_sources.py
 
       - name: Refresh data, update the tracker and check for alerts

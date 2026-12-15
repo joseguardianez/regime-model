@@ -5,8 +5,9 @@ name: Daily update
 #           open interest (it often shows zero before the open; then nothing is posted)
 #   14:45 = 9:45 am New York in winter (10:45 in summer): plan just after the open, only if the
 #           earlier run couldn't post one
-#   22:30 = 5:30 pm New York in winter (6:30 in summer): tracker, status, economic data, alerts
-# You can also run either one any time from the Actions tab.
+#   22:30 = 5:30 pm New York in winter (6:30 in summer): Cboe/OECD/FRED data, tracker, status,
+#           economic data, alerts
+# You can also run any of them from the Actions tab ("data" only refreshes the saved data files).
 on:
   schedule:
     - cron: "15 13 * * 1-5"
@@ -17,7 +18,7 @@ on:
       mode:
         description: "Which run"
         type: choice
-        options: [evening, plan]
+        options: [evening, plan, data]
         default: evening
 
 permissions:
@@ -48,15 +49,21 @@ jobs:
         if: env.PLAN == 'yes'
         run: python daily.py --plan $FORCE
 
-      - name: Refresh data, update the tracker and check for alerts
+      - name: Refresh the Cboe, OECD and FRED data files
         if: env.PLAN != 'yes'
+        continue-on-error: true
+        run: python data_sources.py
+
+      - name: Refresh data, update the tracker and check for alerts
+        if: env.PLAN != 'yes' && inputs.mode != 'data'
         run: python daily.py
 
       - name: Save the results to the repo
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in tracker.csv status.json macro_data.csv levels_history.csv gex_history.csv; do
+          for f in tracker.csv status.json macro_data.csv levels_history.csv gex_history.csv \
+                   cboe_data.csv oecd_data.csv fred_extra.csv; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if ! git diff --cached --quiet; then

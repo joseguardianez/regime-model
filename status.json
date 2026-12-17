@@ -1,24 +1,20 @@
 {
-  "date": "2026-12-14",
+  "date": "2026-12-16",
   "regime": "Deflation",
   "scores": {
-    "Disinflation": 0.4,
-    "Reflation": 0.389,
-    "Stagflation": 0.326,
-    "Deflation": 0.663
+    "Disinflation": 0.421,
+    "Reflation": 0.358,
+    "Stagflation": 0.358,
+    "Deflation": 0.642
   },
-  "gex_bn": -1.17,
-  "gex_date": "2026-12-15",
+  "gex_bn": -0.09,
+  "gex_date": "2026-12-16",
   "gamma": "negative",
-  "vix_vs_vix3m_5d": 0.971,
+  "vix_vs_vix3m_5d": 0.982,
   "fear": false,
   "macro_quad": "Reflation",
   "macro_source": "GDPC1: BEA, CPIAUCSL: BLS",
   "upcoming_expirations": [
-    {
-      "date": "2026-12-16",
-      "event": "VIX expiration"
-    },
     {
       "date": "2026-12-18",
       "event": "Quad witching"
@@ -38,6 +34,10 @@
     {
       "date": "2027-02-19",
       "event": "Monthly options expiration"
+    },
+    {
+      "date": "2027-03-17",
+      "event": "VIX expiration"
     }
   ],
   "holdings": {
@@ -105,7 +105,7 @@
           "GLD"
         ]
       },
-      "invested": 1.0
+      "invested": 0.5
     },
     "Four buckets + vol target": {
       "buckets": {
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.6910727715545941
+      "invested": 0.6946204545628512
     },
     "Lab's optimized pick": {
       "buckets": {
@@ -161,16 +161,17 @@
     }
   },
   "tracker": {
-    "Four buckets, equal weight": 9525.26,
-    "Four buckets + gamma cut": 9526.68,
-    "Four buckets + vol target": 9636.37,
-    "Lab's optimized pick": 9982.17,
-    "Buy & hold QQQ": 9599.63,
-    "Buy & hold SPY": 9515.77
+    "Four buckets, equal weight": 9588.22,
+    "Four buckets + gamma cut": 9544.97,
+    "Four buckets + vol target": 9682.46,
+    "Lab's optimized pick": 9995.0,
+    "Buy & hold QQQ": 9708.12,
+    "Buy & hold SPY": 9498.31
   },
   "notes": [],
   "expirations_alerted": [
-    "2026-12-16 VIX expiration"
+    "2026-12-16 VIX expiration",
+    "2026-12-18 Quad witching"
   ],
   "plan": {
     "date": "2026-12-16",

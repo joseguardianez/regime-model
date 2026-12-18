@@ -122,7 +122,7 @@ What came out (Dec 2026 run, 2015 onward):
 | All 4 buckets, sized by the volatility forecast (the **ML model** the site uses) | 0.91 | −20% |
 | All 4 buckets equally, always invested | 0.89 | −30% |
 | Buy & hold QQQ | 0.75 | −35% |
-| Self-picking (best setup of the last 2 years) | 0.59 | −40% |
+| Self-picking (best setup of the last 2 years; the tree models vary a little between runs) | 0.45–0.59 | −40 to −44% |
 | Lab's optimized pick (Tracker rules; 2019+ only: 0.43) | 0.67 | −26% |
 
 Rotating between buckets with either model did worse than holding all 4, and timing with return forecasts didn't help; what held up was sizing by forecast volatility. The inputs that helped most were market trend (QQQ and the buckets' own recent returns and distance from their highs), VIX term structure and the credit and growth ratios. Your 20-stock regime vote, bucket momentum, the OECD quad, options expiration and the Cboe strategy indexes added nothing. The crash gauge (logistic regression on VIX, VIX/VIX3M, credit, QQQ's distance from its high, QQQ volatility, the correlation composite and VVIX) scores 0.61 (0.5 = coin flip), about the same as VIX alone; the boosted trees on every input scored 0.55. The setup was chosen after seeing these years, so `ml_live.csv`, which records what the model says each night, is the clean test from here on.

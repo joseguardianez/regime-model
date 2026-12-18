@@ -816,7 +816,7 @@ with tab_model:
 # Tab 3: add tickers (written before tab 2's code so tab 2 can stop early safely)
 # ==================================================================================
 # ==================================================================================
-# My portfolio: the model run on your own holdings (kept only in the page link)
+# My portfolio (portfolio_tab.py): the model run on your own holdings, kept only in the page link
 # ==================================================================================
 with tab_pf:
     if tab_pf.open:

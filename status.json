@@ -7,9 +7,9 @@
     "Stagflation": 0.358,
     "Deflation": 0.642
   },
-  "gex_bn": -0.09,
-  "gex_date": "2026-12-16",
-  "gamma": "negative",
+  "gex_bn": 3.15,
+  "gex_date": "2026-12-17",
+  "gamma": "positive",
   "vix_vs_vix3m_5d": 0.982,
   "fear": false,
   "macro_quad": "Reflation",
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.6946204545628512
+      "invested": 0.6946204545628538
     },
     "Lab's optimized pick": {
       "buckets": {

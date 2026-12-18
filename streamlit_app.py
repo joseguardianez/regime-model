@@ -35,6 +35,27 @@ import ml_tab
 import options_tab
 import portfolio_tab
 
+
+def reload_changed_modules():
+    """Streamlit Cloud reruns this file after a git pull but keeps the other .py files of the
+    repo in memory, so edits to them wouldn't show up. Reload any whose file changed."""
+    import importlib
+    import sys
+    for name in ("lab", "regime_model", "data_sources", "cboe", "cboe_tab", "macro_lab",
+                 "macro_tab", "ml_lab", "ml_tab", "options_lab", "options_tab", "portfolio_tab"):
+        mod = sys.modules.get(name)
+        try:
+            with open(mod.__file__, "rb") as f:
+                h = hash(f.read())
+        except (AttributeError, OSError):
+            continue
+        if getattr(mod, "_src_hash", None) != h:
+            importlib.reload(mod)
+            mod._src_hash = h
+
+
+reload_changed_modules()
+
 # ----------------------------------------------------------------------------------
 # Default settings: edit these here (or change them in the sidebar while the app runs)
 # ----------------------------------------------------------------------------------

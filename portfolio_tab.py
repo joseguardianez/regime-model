@@ -426,14 +426,15 @@ def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
         st.caption(f"Latest Yahoo quote for each holding, after-hours included "
                    f"(newest: {when(max(times))}). Refreshes every 5 minutes.")
     accounts = list(dict.fromkeys(df["Account"]))
-    cols = st.columns(min(len(accounts), 3))
-    for i, a in enumerate(accounts):
+    for a in accounts:
         d = df[df["Account"] == a].copy()
         total = d["Value"].sum()
         cash_v = d.loc[d["Ticker"] == "CASH", "Value"].sum()
-        with cols[i % len(cols)]:
-            st.metric(a, f_usd(total), help=f"Cash {f_usd(cash_v)} ({cash_v / total:.0%})"
-                      if total else None)
+        c_m, c_t = st.columns([1, 4])
+        c_m.metric(a, f_usd(total))
+        if total:
+            c_m.caption(f"Cash {f_usd(cash_v)} ({cash_v / total:.0%})")
+        with c_t:
             gain = (d["Price"] - d["Cost"]) * d["Shares"]
             show = pd.DataFrame({
                 "Ticker": d["Ticker"], "Shares": d["Shares"].map(lambda x: "" if pd.isna(x) else

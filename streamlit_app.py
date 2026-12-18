@@ -3,7 +3,9 @@ Bottoms-Up Regime Segmentation: interactive web app
 ===================================================
 
 Same model as regime_model.py, as a website built with Streamlit, plus a
-"Warning signals" tab with market indicators that may move before stocks do.
+"Warning signals" tab with market indicators that may move before stocks do (including the
+Cboe options signals in cboe_tab.py) and a "Macro" tab (macro_tab.py) with the class 137A
+quad forecast.
 
 Run it on your computer:     streamlit run streamlit_app.py
 Put it online for free:      push this file + requirements.txt to GitHub, then deploy
@@ -24,7 +26,11 @@ import streamlit as st
 import yfinance as yf
 from plotly.subplots import make_subplots
 
+import cboe
+import cboe_tab
+import data_sources as ds
 import lab
+import macro_tab
 import options_tab
 
 # ----------------------------------------------------------------------------------
@@ -430,6 +436,12 @@ def lab_inputs(own_items):
         extras["macro"], _ = lab.macro_quads(gdp, cpi, prices.index)
     except Exception:
         notes.append("the GDP/CPI quad (no GDP/CPI data)")
+    cb = ds.load_cboe()
+    if "COR1M" in cb and cb["COR1M"].notna().sum() > 250:
+        z = cboe.z_10d(cb["COR1M"])
+        extras["cor1m_z"] = z.reindex(z.index.union(prices.index)).ffill(limit=3).reindex(prices.index)
+    else:
+        notes.append("the correlation cut (no Cboe data)")
     return prices, votes, quad, own, cash, extras, notes
 
 
@@ -682,8 +694,9 @@ def compare_box(label, key):
     return t, px
 
 # Lazy tabs: only the open tab runs, and the URL remembers it (?tab=Lab)
-tab_model, tab_signals, tab_add, tab_bt, tab_lab, tab_opt, tab_track = st.tabs(
-    ["Regime model", "Warning signals", "Add tickers", "Backtest", "Lab", "Options", "Tracker"],
+tab_model, tab_signals, tab_macro, tab_add, tab_bt, tab_lab, tab_opt, tab_track = st.tabs(
+    ["Regime model", "Warning signals", "Macro", "Add tickers", "Backtest", "Lab", "Options",
+     "Tracker"],
     key="tab", bind="query-params")
 
 # ==================================================================================
@@ -691,6 +704,12 @@ tab_model, tab_signals, tab_add, tab_bt, tab_lab, tab_opt, tab_track = st.tabs(
 # ==================================================================================
 with tab_model:
     if tab_model.open:
+        cboe_closes, _ = cboe_tab.load_cboe_data()
+        warn_now = cboe_tab.warning_now(cboe_closes, int(winner_num[last]))
+        if warn_now:
+            st.warning(f"**Early warning:** Cboe's 1-month implied correlation (COR1M) is rising "
+                       f"(Z-score 10'd {warn_now:+.1f}) while the stock vote says "
+                       f"{REGIMES[int(winner_num[last]) - 1]}. See Warning signals.")
         # Headline: current regime and how each score moved over the last week
         cols = st.columns(5)
         cols[0].metric("Current regime", REGIMES[int(winner_num[last]) - 1])
@@ -715,12 +734,30 @@ with tab_model:
                           xaxis=dict(rangeslider=dict(visible=True)), margin=dict(t=40))
         st.plotly_chart(fig, width="stretch")
 
-        # Chart 2: Regime Winner
-        fig2 = go.Figure(go.Scatter(x=winner_num.index, y=winner_num, line_shape="hv",
-                                    line=dict(color="black", width=1), name="Regime Winner"))
-        fig2.update_layout(height=220, title="Regime Winner", margin=dict(t=40),
+        # Chart 2: Regime Winner, with Cboe options flows on top if picked
+        cb_avail = [t for t in ds.CBOE_SERIES if t in cboe_closes
+                    and cboe_closes[t].notna().sum() > 60]
+        cb_pick = st.multiselect(
+            "Overlay Cboe options flows (Z-Score 10'd, right axis)", cb_avail, key="regime_cboe",
+            format_func=lambda t: f"{t}: {ds.CBOE_SERIES[t][0]}",
+            help="The class Tactical flow for each Cboe index: 5-day average of its 21-day "
+                 "z-score × 3. More in Warning signals.")
+        fig2 = make_subplots(specs=[[{"secondary_y": True}]])
+        fig2.add_trace(go.Scatter(x=winner_num.index, y=winner_num, line_shape="hv",
+                                  line=dict(color="black", width=1), name="Regime Winner"),
+                       secondary_y=False)
+        for t in cb_pick:
+            fl = cboe.z_10d(cboe_closes[t])
+            fl = fl.reindex(fl.index.union(winner_num.index)).ffill(limit=3).reindex(winner_num.index)
+            d = cboe.direction(cboe_closes[t], asset_px.reindex(cboe_closes.index)) if asset else np.nan
+            fig2.add_trace(go.Scatter(x=fl.index, y=fl, line=dict(width=1.2), opacity=0.8,
+                                      name=f"{t} ({cboe.direction_label(d)})"), secondary_y=True)
+        fig2.update_layout(height=300 if cb_pick else 220, title="Regime Winner",
+                           margin=dict(t=40), legend=dict(orientation="h", y=-0.2),
                            yaxis=dict(tickvals=[1, 2, 3, 4],
                                       ticktext=[f"{i + 1} {r}" for i, r in enumerate(REGIMES)]))
+        fig2.update_yaxes(range=[-11, 11], title_text="Z-Score 10'd" if cb_pick else "",
+                          showgrid=False, visible=bool(cb_pick), secondary_y=True)
         st.plotly_chart(fig2, width="stretch")
 
         left, right = st.columns(2)
@@ -1431,6 +1468,11 @@ with tab_track:
             tk3.metric("VIX / VIX3M (5d)", f"{trk_status['vix_vs_vix3m_5d']:.2f}",
                        "fear" if trk_status["fear"] else "calm", delta_color="off")
             tk4.metric("GDP/CPI quad", trk_status["macro_quad"])
+            if trk_status.get("cor1m_z") is not None:
+                st.write(f"**COR1M early warning:** {'ON' if trk_status['early_warning'] else 'off'} "
+                         f"(COR1M {trk_status['cor1m']:.2f}, Z-score 10'd "
+                         f"{trk_status['cor1m_z']:+.1f}, correlation composite "
+                         f"{trk_status['cor_composite']:+.1f}).")
             st.write("**What each portfolio holds now**")
             st.dataframe(pd.DataFrame([
                 {"Portfolio": name, "Invested": f"{hold['invested']:.0%}",
@@ -1441,9 +1483,21 @@ with tab_track:
                 for ev in trk_status["upcoming_expirations"][:4]))
         st.markdown(
             "**Alerts.** When the regime flips, dealer gamma changes sign, VIX crosses VIX3M, the "
-            "GDP/CPI quad or the Lab's pick changes, or an expiration is 1-2 days away, the daily "
-            "job opens an issue in the GitHub repo, and GitHub emails you. "
+            "GDP/CPI quad or the Lab's pick changes, the COR1M early warning turns on or off, or "
+            "an expiration is 1-2 days away, the daily job opens an issue in the GitHub repo, and "
+            "GitHub emails you. "
             "[See all alerts](https://github.com/joseguardianez/regime-model/issues?q=label%3Aalert)")
+
+# ==================================================================================
+# Macro: top-down vs bottom-up, build-your-own GDP, Monte Carlo quad forecast
+# ==================================================================================
+with tab_macro:
+    if tab_macro.open:
+        mac_asset, mac_px = compare_box("Compare with (pick one or type any ticker)", "macro_asset")
+        if mac_asset is None:
+            st.info("Pick or type a ticker to compare with.")
+        else:
+            macro_tab.render(winner_num, mac_px, mac_asset, load_macro_inputs, COLORS)
 
 # ==================================================================================
 # Tab 2: warning signals
@@ -1591,3 +1645,5 @@ with tab_signals:
         export[sig_asset] = asset_px
         st.download_button("Download signals CSV", export.to_csv(index_label="Date"),
                            "warning_signals.csv", "text/csv")
+
+        cboe_tab.render(winner_num, asset_px, sig_asset, lead_lag, lag_verdict, COLORS, REGIMES)

@@ -20,7 +20,7 @@ This project estimates which economic regime the market is pricing in, from the 
    - Drag the slider under the chart, or click and drag on the chart, to zoom into a period such as the COVID crash in 2020. Double-click to zoom back out.
    - Click a name in the legend to hide or show that line.
    - Use **Compare against** to switch the outside asset. Pick one from the list (QQQ, AMD) or type **any ticker**: a stock, an ETF, an index like `^GSPC`, or crypto like `BTC-USD`. A ticker you type is added to your list so you can switch back to it.
-6. **Check the Regime Winner chart.** It shows which regime was on top each day, numbered 1 to 4.
+6. **Check the Regime Winner chart.** It shows which regime was on top each day, numbered 1 to 4. Use **Overlay Cboe options flows** to draw the class Tactical Z-score of COR1M, PUTY or any other Cboe index on top of it. If the COR1M early warning is on, a yellow box at the top of the page says so.
 7. **Look at the lag test.** It shows how many trading days the regime score trails the outside asset. The blue bar marks the best match.
 8. **See today's votes.** The **Votes on …** table lists every stock and whether it's voting BUY or SELL on the latest day. Click any stock (here, in the **Add tickers** tables, or the link under **Compare against**) to open its Yahoo Finance page.
 9. **Change the settings (optional).** Open the sidebar to edit the settings. On a phone, tap the **>>** arrow at the top left.
@@ -32,12 +32,13 @@ This project estimates which economic regime the market is pricing in, from the 
 
    These changes are just for you. Your buckets and outside assets are saved in the page link, so they stay when you reload. Bookmark the link to keep them.
 10. **Download the data (optional).** Click **Download CSV** at the bottom for every date's votes, scores and Regime Winner. Open **All data** to browse it on the page.
-11. **Check the Warning signals tab.** Click **Warning signals** at the top of the page to see market indicators that may move before stocks do (details below).
-12. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
-13. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
-14. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, and a machine-learning version (details below).
-15. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
-16. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
+11. **Check the Warning signals tab.** Click **Warning signals** at the top of the page to see market indicators that may move before stocks do, plus the Cboe options signals and the COR1M early warning (details below).
+12. **Look at the economy.** Click **Macro** to compare the economy's quad with your stock vote, build your own GDP from FRED series, and see the class 137A Monte Carlo forecast of the next 3 years of quads (details below).
+13. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
+14. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
+15. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, and a machine-learning version (details below).
+16. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
+17. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
 
 Only the tab you're on runs, so the site responds quickly, and the address bar remembers the tab (for example `https://jose-regime-model.streamlit.app/?tab=Options`), so you can bookmark any tab.
 
@@ -100,7 +101,7 @@ Research aimed at making the model better. The code is in `lab.py`.
 - **Bucket sources:** your 20 stocks; sector ETFs (Disinflation: XLK, XLY, SMH, IWF; Reflation: XLE, XLB, XLI, XLF; Stagflation: GLD, XLU, TIP, DBC; Deflation: TLT, XLP, XLV, UUP); or **walk-forward picks**, where every January getETF re-ranks your stocks and the ETFs using only the previous 5 years and keeps the 5 names that fit each quad best.
 - **Scoring:** the original BUY/SELL votes; **relative strength** (each bucket's 10, 20, 40 or 60-day return minus the average of all four buckets); or the GDP/CPI quad.
 - **Smoothing** of 1, 5, 10 or 20 days, holding the top 1 or top 2 buckets.
-- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; **volatility targeting** (invest 15% ÷ the portfolio's annualized volatility over the past 20 days, never more than 100%); half invested when the CBOE SKEW index (the price of crash protection) is in the top 20% of its past year (**Skew cut**); half invested when 9-day VIX is above 30-day VIX, meaning short-term options are priced for trouble (**Stress cut**); fully invested when VIX is above VIX3M. The machine-learning model also gets 9-day vs 30-day VIX, VVIX (the volatility of VIX) and SKEW as inputs.
+- **Extra filters:** half invested when gamma was negative; half invested the week after monthly expiration; half invested when the GDP/CPI quad isn't one of the buckets held; **volatility targeting** (invest 15% ÷ the portfolio's annualized volatility over the past 20 days, never more than 100%); half invested when the CBOE SKEW index (the price of crash protection) is in the top 20% of its past year (**Skew cut**); half invested when 9-day VIX is above 30-day VIX, meaning short-term options are priced for trouble (**Stress cut**); fully invested when VIX is above VIX3M; half invested when Cboe's 1-month implied correlation is spiking, meaning COR1M's class Z-score 10'd is above 5 (**Correlation cut**, about 6% of days since 2006). The machine-learning model also gets 9-day vs 30-day VIX, VVIX (the volatility of VIX) and SKEW as inputs.
 
 The best version is chosen using **2010-2018 only** and then graded on **2019 onward**, years it never saw. By default the winner can only come from the sector ETFs or the walk-forward picks: your 20 stocks were chosen with data that includes the test years, so they're shown for comparison but can't win unless you switch **Pick the winner from** to include them. If FRED can't be reached from the server, the GDP/CPI quad uses the saved copy in `macro_data.csv`. The tab shows that version against buy & hold QQQ and SPY and holding all 4 buckets equally, all 120+ versions with their before and after results, how well the 2010-2018 ranking predicted the 2019+ ranking, a luck test, this year's walk-forward buckets, and **today's pick**: which buckets and tickers the optimized model holds now and how much is invested. It also tests **the simple version**, holding all four buckets equally, with and without the gamma cut and volatility targeting. Nothing there is chosen by the optimizer, so its 2019+ numbers aren't inflated by picking the best of many.
 
@@ -143,13 +144,14 @@ Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after eac
 
 **The pre-market plan.** Every weekday at 13:15 UTC (8:15 am New York time in winter, 9:15 in summer), the job downloads the option chains for SPY, QQQ, SPX and VIX, works out the levels above, saves them to `levels_history.csv` and `gex_history.csv`, shows them at the top of the Options tab, and posts them as a comment on the **Daily pre-market plan** issue, so GitHub emails them to you. To run it now: **Actions → Daily update → Run workflow**, then pick **plan**.
 
-**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions runs `daily.py` (set up in `.github/workflows/daily.yml`). It refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow**.
+**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions first runs `data_sources.py`, which saves the latest Cboe indexes (`cboe_data.csv`), OECD leading indicators (`oecd_data.csv`) and FRED series (`fred_extra.csv`; FRED rarely answers GitHub's servers, so jobs and CPI then come from the BLS and the other series keep their saved copy). Then it runs `daily.py` (set up in `.github/workflows/daily.yml`), which refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow** (pick **data** to only refresh the Cboe, OECD and FRED files).
 
 **Alerts.** The job opens a GitHub issue labeled `alert` when:
 - the Regime Winner flips;
 - dealer gamma turns negative or positive;
 - VIX's 5-day average crosses above or below VIX3M;
 - the GDP/CPI quad or the Lab's optimized pick changes;
+- the COR1M early warning turns on or off (see Warning signals);
 - an options or VIX expiration is 1 or 2 business days away.
 
 GitHub emails you about new issues in your repo. To get them on your phone, install the GitHub app and turn on notifications. Older alerts are closed automatically when a new one opens. If you don't get emails, open the repo, click **Watch → All Activity**, and check that email is turned on in [your notification settings](https://github.com/settings/notifications).
@@ -177,6 +179,42 @@ What the tab shows:
 - **Look at one signal:** a chart of any single signal with its warning days marked, plus its lead/lag profile.
 
 In the sidebar you can change the ratio lookback (65 days is about 13 weeks) and choose which signals to include. No indicator times the market reliably, so treat this tab as a way to test ideas, not as trading advice.
+
+### Options signals (Cboe)
+
+Below the signals above, the tab pulls Cboe's daily index files (saved in `cboe_data.csv` and refreshed every weekday) and runs each one through the two flows from the class **Tactical** tab:
+
+| Flow | Calculation (21-day window) |
+|---|---|
+| RSI 10'd | (RSI − 50) / 5, where RSI = 100 − 100 / (1 + average gain / average loss). If there were no losses in the window, yesterday's ratio is kept. |
+| Z-Score (5DMA) 10'd | 5-day average of (close − 21-day average) / 21-day standard deviation, × 3 |
+
+| Index | What it is | Measured direction vs QQQ (daily changes, Oct 2018 – Nov 2026) |
+|---|---|---|
+| COR1M, COR3M, COR10D, COR30D, COR70D, COR90D | Implied correlation: how much traders expect big S&P 500 stocks to move together | against (−0.30 to −0.61) |
+| LTV | Left-tail volatility: the price of crash protection | against (−0.54) |
+| PUTY, PUT | Selling S&P 500 puts weekly / monthly | with (+0.75, +0.82) |
+| PPUT, BXM, RXM | Protective put, covered call, risk reversal | with (+0.82 to +0.85) |
+| CNDR | Iron condor | with (+0.26) |
+
+The site measures the direction itself each time, so the labels update if the relationship changes.
+
+- **Early warning:** on when COR1M's Z-score 10'd turns positive (you can raise the bar with the slider) while the stock vote still says quad 1 or 2. The box shows how often it fired, what the asset did over the next 20 days, and how often the stock vote reached quad 3 or 4 within 30 trading days, against the normal rate. With the class rule (above 0) it's on about a third of the time and the edge is small, so it's a heads-up, not a signal to trade.
+- **The flows, over the regime model:** the chosen flows on one chart with the Regime Winner shaded behind them and the asset on the right axis.
+- **Correlation composite:** Dr. N's idea of one score from all six implied-correlation indexes: each one's RSI 10'd and Z-score 10'd averaged together and capped at −10 and +10. Above 0 = stocks expected to move together more than usual.
+- **Scorecard:** each index's direction, latest flow, risk-on or risk-off reading, lead/lag, what the asset did next when it read risk-off vs risk-on, sign flips per year, and its average level in each regime.
+
+## Macro tab
+
+1. **Top-down vs bottom-up.** The economy's quad next to your 20-stock vote, from either the class 137A method (OECD GDP+ and CPI, monthly, each month counted from the middle of the next month) or the Lab's real GDP and CPI. It shows today's two quads, the share of days they agree, a table of how often each pair happened, and what the asset you pick did over the next 20 days when both said growth, both said slowdown, or they disagreed.
+2. **Build your own GDP.** Dr. N's "fake GDP": building permits (PERMIT), payrolls (PAYEMS), manufacturers' new orders (AMTMNO), Case-Shiller home prices (CSUSHPISA) and the olive oil price (POLVOILUSDM). Each one becomes an index starting at 1 that moves by its own monthly % change, and the mix is their average. Add any other FRED ID. The tab compares the mix's growth with real GDP's and can feed it into the forecast.
+3. **Quad forecast (Monte Carlo).** The method from `guardian_joseQUADS_USA.xlsx`:
+   - GDP+ = average of the OECD's CLI, BCI and CCI; CPI = inflation over the past 12 months (FRED CPIAUCSL).
+   - A month's quad: growth and inflation up or down from the month before.
+   - Each future month = a trend-plus-67-month-cycle forecast (Excel's FORECAST.ETS; here the same kind of Holt-Winters model) built on everything before it, times a Brownian factor: $e^{\mu + (\sigma/3) Z}$ for CLI, BCI and CCI, and $\frac{e^{\mu + (\sigma/6) Z} - 1}{12} + 1$ for CPI, where $\mu$ = average monthly log change − variance / 2 and $Z$ is a standard normal draw (one per series per run, as in the sheet).
+   - 1,000 runs (you can change it) for 36 months; the chart shows the share of runs in each quad by month, after the last 24 months of actual quads.
+
+   On the real data, the drift and spread match the class sheet (CPI: −0.035 and 0.048). October 2025 CPI was never published (government shutdown), so that month's inflation is filled in halfway between its neighbors, and the tab says so.
 
 ---
 
@@ -231,6 +269,9 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `streamlit_app.py` | The website. Streamlit runs this file. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
+| `cboe.py` / `cboe_tab.py` | Cboe options signals: the class Tactical flows, the correlation composite, the early warning, and their part of the Warning signals tab. |
+| `macro_lab.py` / `macro_tab.py` | The Macro tab: class 137A quads, the build-your-own-GDP mix, the Monte Carlo forecast and the top-down vs bottom-up comparison. |
+| `data_sources.py` | Downloads the Cboe, OECD and FRED data into `cboe_data.csv`, `oecd_data.csv` and `fred_extra.csv` (run by the daily job). |
 | `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |
 | `options_lab.py` | Options math: option chains, implied volatility, dealer gamma, flip and walls, surfaces, volume profile and the plan text. |
 | `options_tab.py` | The Options tab of the website. |

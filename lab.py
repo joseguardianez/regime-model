@@ -397,11 +397,14 @@ OVERLAYS = {
     "Stress cut": "Half invested when 9-day VIX is above 30-day VIX (5-day average): "
                   "short-term options priced for trouble",
     "Fear buy": "Fully invested whenever VIX is above VIX3M (5-day average), overriding cuts",
+    "Correlation cut": "Half invested when Cboe's 1-month implied correlation (COR1M) is "
+                       "spiking: its class Z-score 10'd is above 5",
 }
+COR_SPIKE = 5.0
 VOL_TARGET = 0.15
 OVERLAY_NEEDS = {"Gamma cut": "gex", "Expiration cut": "week_after", "Macro check": "macro",
                  "Vol target": None, "Skew cut": "skew", "Stress cut": "vix9d_ratio",
-                 "Fear buy": "vix_ratio"}
+                 "Fear buy": "vix_ratio", "Correlation cut": "cor1m_z"}
 
 
 def past_year_rank(s, days=252):
@@ -437,6 +440,9 @@ def exposure_series(index, weights, on, extras, bucket_ret=None):
     if "Stress cut" in on and extras.get("vix9d_ratio") is not None:
         st_ = extras["vix9d_ratio"].reindex(index).rolling(5).mean() > 1
         e = e.where(~st_, e * 0.5)
+    if "Correlation cut" in on and extras.get("cor1m_z") is not None:
+        spike = extras["cor1m_z"].reindex(index).ffill(limit=3) > COR_SPIKE
+        e = e.where(~spike, e * 0.5)
     if "Fear buy" in on and extras.get("vix_ratio") is not None:
         fear = extras["vix_ratio"].reindex(index).rolling(5).mean() > 1
         e = e.where(~fear, 1.0)

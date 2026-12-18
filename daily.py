@@ -27,6 +27,8 @@ import pandas as pd
 import requests
 import yfinance as yf
 
+import cboe
+import data_sources as ds
 import lab
 import options_lab as ol
 import regime_model as rm
@@ -324,6 +326,21 @@ def main():
         "tracker": {c: round(float(nav[c].iloc[-1]), 2) for c in nav} if len(nav) else {},
         "notes": [n for n in (gex_note,) if n],
     }
+    # COR1M early warning: implied correlation rising while the stock vote says quad 1 or 2
+    # (cboe_data.csv is refreshed by data_sources.py just before this runs)
+    try:
+        cb = ds.load_cboe()
+        z = cboe.z_10d(cb["COR1M"]).dropna()
+        comp = cboe.composite(cb).dropna()
+        status.update({
+            "cor1m": round(float(cb["COR1M"].dropna().iloc[-1]), 2),
+            "cor1m_date": f"{z.index[-1]:%Y-%m-%d}",
+            "cor1m_z": round(float(z.iloc[-1]), 2),
+            "cor_composite": round(float(comp.iloc[-1]), 2),
+            "early_warning": bool(z.iloc[-1] > 0 and int(winner_num.loc[last]) in (1, 2)),
+        })
+    except Exception as err:
+        status["notes"].append(f"Cboe data unavailable ({type(err).__name__})")
 
     # 3. Alerts: compare with yesterday's status
     prev = {}
@@ -349,6 +366,14 @@ def main():
         if old_pick and old_pick != new_pick:
             alerts.append(f"**The Lab's optimized pick changed:** {', '.join(old_pick)} → "
                           f"**{', '.join(new_pick)}**.")
+        if status.get("early_warning") is not None and \
+                bool(prev.get("early_warning")) != status["early_warning"]:
+            alerts.append(
+                f"**Early warning ON:** implied correlation is rising (COR1M Z-score 10'd "
+                f"{status['cor1m_z']:+.1f}) while the stock vote still says {regime}."
+                if status["early_warning"] else
+                f"**Early warning off:** COR1M's Z-score 10'd is {status['cor1m_z']:+.1f} "
+                f"(the stock vote says {regime}).")
         if prev.get("macro_quad") and prev["macro_quad"] != status["macro_quad"]:
             alerts.append(f"**GDP/CPI quad changed:** {prev['macro_quad']} → "
                           f"**{status['macro_quad']}**.")
@@ -375,7 +400,9 @@ def main():
             title = title[:97].rsplit(" ", 1)[0] + "..."
         lines = [title, "", *[f"- {a}" for a in alerts], "",
                  f"Regime model: **{regime}** · Gamma: **{status['gamma'] or 'n/a'}** · "
-                 f"VIX/VIX3M: **{ratio5:.2f}** · GDP/CPI quad: **{status['macro_quad']}**", "",
+                 f"VIX/VIX3M: **{ratio5:.2f}** · GDP/CPI quad: **{status['macro_quad']}**"
+                 + (f" · COR1M Z-score 10'd: **{status['cor1m_z']:+.1f}**"
+                    if status.get("cor1m_z") is not None else ""), "",
                  f"Open the site: {SITE}"]
         with open(ALERT_FILE, "w") as f:
             f.write("\n".join(lines) + "\n")

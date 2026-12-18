@@ -155,6 +155,23 @@ def fetch_fred(series_id):
     raise RuntimeError(f"FRED {series_id}: " + "; ".join(errors))
 
 
+BLS_BACKUP = {"PAYEMS": "CES0000000001", "CPIAUCSL": "CUSR0000SA0"}
+
+
+def fetch_bls(bls_id):
+    """The last ~3 years of a BLS series from the free public API (no key needed)."""
+    r = requests.get(f"https://api.bls.gov/publicAPI/v2/timeseries/data/{bls_id}",
+                     headers=UA, timeout=(10, 60))
+    r.raise_for_status()
+    rows = r.json()["Results"]["series"][0]["data"]
+    s = pd.Series({pd.Timestamp(int(d["year"]), int(d["period"][1:]), 1): float(d["value"])
+                   for d in rows if d["period"].startswith("M") and d["period"] != "M13"
+                   and d["value"].replace(".", "", 1).isdigit()})
+    if s.empty:
+        raise RuntimeError("no data")
+    return s.sort_index()
+
+
 # ---- Saved copies ----------------------------------------------------------------------------
 def load_cboe():
     """Saved Cboe closes, one column per ticker (empty DataFrame if there's no file yet)."""
@@ -215,17 +232,29 @@ def refresh():
     except Exception as err:
         report.append(f"OECD: kept saved copy ({err})")
     log(report[-1])
-    # FRED
+    # FRED (it usually times out from GitHub's servers; then BLS for jobs and CPI)
     saved = load_fred_extra()
-    series = {}
+    series, fred_ok = {}, None
     for sid in FRED_EXTRA:
         try:
+            if fred_ok is False:
+                raise RuntimeError("skipped: FRED isn't answering")
             series[sid] = merge(saved.get(sid), fetch_fred(sid))
-            report.append(f"{sid}: through {series[sid].index[-1]:%Y-%m}")
+            fred_ok = True
+            report.append(f"{sid}: FRED, through {series[sid].index[-1]:%Y-%m}")
         except Exception as err:
-            if sid in saved:
-                series[sid] = saved[sid]
-            report.append(f"{sid}: kept saved copy ({err})")
+            fred_ok = fred_ok or False
+            series[sid] = saved.get(sid)
+            msg = f"{sid}: kept saved copy ({err})"
+            if sid in BLS_BACKUP:
+                try:
+                    series[sid] = merge(saved.get(sid), fetch_bls(BLS_BACKUP[sid]))
+                    msg = f"{sid}: BLS, through {series[sid].index[-1]:%Y-%m}"
+                except Exception as err2:
+                    msg += f"; BLS failed too ({err2})"
+            report.append(msg)
+            if series[sid] is None:
+                del series[sid]
         log(report[-1])
     if series:
         rows = [(d.strftime("%Y-%m-%d"), sid, v) for sid, s in series.items() for d, v in s.items()]

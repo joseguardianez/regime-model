@@ -6,8 +6,9 @@ name: Daily update
 #   14:45 = 9:45 am New York in winter (10:45 in summer): plan just after the open, only if the
 #           earlier run couldn't post one
 #   22:30 = 5:30 pm New York in winter (6:30 in summer): Cboe/OECD/FRED data, tracker, status,
-#           economic data, alerts
-# You can also run any of them from the Actions tab ("data" only refreshes the saved data files).
+#           economic data, alerts, then the machine-learning model is retrained
+# You can also run any of them from the Actions tab ("data" only refreshes the saved data files;
+# "research" retrains the machine-learning model and saves its full input table to research/).
 on:
   schedule:
     - cron: "15 13 * * 1-5"
@@ -18,7 +19,7 @@ on:
       mode:
         description: "Which run"
         type: choice
-        options: [evening, plan, data]
+        options: [evening, plan, data, research]
         default: evening
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install packages
-        run: pip install pandas numpy scipy yfinance requests
+        run: pip install pandas numpy scipy yfinance requests scikit-learn
 
       - name: Pre-market plan
         if: env.PLAN == 'yes'
@@ -56,15 +57,22 @@ jobs:
         run: python data_sources.py
 
       - name: Refresh data, update the tracker and check for alerts
-        if: env.PLAN != 'yes' && inputs.mode != 'data'
+        if: env.PLAN != 'yes' && inputs.mode != 'data' && inputs.mode != 'research'
         run: python daily.py
+
+      - name: Retrain the machine-learning model on every signal
+        if: env.PLAN != 'yes' && inputs.mode != 'data'
+        continue-on-error: true
+        timeout-minutes: 45
+        run: python ml_lab.py ${{ inputs.mode == 'research' && '--dump' || '' }}
 
       - name: Save the results to the repo
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for f in tracker.csv status.json macro_data.csv levels_history.csv gex_history.csv \
-                   cboe_data.csv oecd_data.csv fred_extra.csv; do
+                   cboe_data.csv oecd_data.csv fred_extra.csv ml_all.json ml_live.csv \
+                   research/ml_dataset.csv.gz research/ml_dataset_members.json; do
             if [ -f "$f" ]; then git add "$f"; fi
           done
           if ! git diff --cached --quiet; then

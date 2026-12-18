@@ -31,6 +31,7 @@ import cboe_tab
 import data_sources as ds
 import lab
 import macro_tab
+import ml_tab
 import options_tab
 
 # ----------------------------------------------------------------------------------
@@ -710,6 +711,9 @@ with tab_model:
             st.warning(f"**Early warning:** Cboe's 1-month implied correlation (COR1M) is rising "
                        f"(Z-score 10'd {warn_now:+.1f}) while the stock vote says "
                        f"{REGIMES[int(winner_num[last]) - 1]}. See Warning signals.")
+        ml_line = ml_tab.headline()
+        if ml_line:
+            st.caption(ml_line)
         # Headline: current regime and how each score moved over the last week
         cols = st.columns(5)
         cols[0].metric("Current regime", REGIMES[int(winner_num[last]) - 1])
@@ -1081,13 +1085,13 @@ with tab_bt:
                                 "Likely skill" if p2 <= 0.05 else "Could be luck"]})
                 st.dataframe(lt, hide_index=True, width="stretch")
 
-                st.warning(
-                    "**Read before trusting any of this.** (1) The 20 stocks were picked with "
+                st.info(
+                    "**What these numbers leave out.** (1) The 20 stocks were picked with "
                     "getETF using data through 2026, which includes these same years, so the bucket "
                     "strategies get a head start they wouldn't have had in real time. (2) The quad "
                     "calendar is known with hindsight. (3) This is one stretch of history with many "
                     "versions tested, so the best numbers are likely too good. (4) Costs, taxes and "
-                    "slippage are rough guesses. Research only, not financial advice.")
+                    "slippage are rough guesses.")
                 out = rets.copy()
                 out.columns = [f"{c} daily return" for c in out.columns]
                 out["Regime Winner"] = winner_num.loc[window]
@@ -1331,11 +1335,11 @@ with tab_lab:
                                                for y, m in sorted(wf.items())}).T
                                  .rename_axis("Year").reset_index().astype({"Year": str}),
                                  hide_index=True, width="stretch")
-            st.warning(
-                "**Read before trusting it.** Picking the best of 120+ versions makes the winner "
-                "look better than it is, which is why only the 2019+ numbers count. GDP data is "
+            st.info(
+                "**How to read it.** Picking the best of 120+ versions makes the winner look "
+                "better than it is, which is why only the 2019+ numbers count. GDP data is "
                 "today's revised version, not what was known at the time. Gamma data starts in "
-                "May 2011. Research only, not financial advice.")
+                "May 2011.")
         else:
             st.caption("Takes about a minute the first time (it downloads 20 years of prices for "
                        "about 40 tickers), then it's saved for 6 hours.")
@@ -1396,11 +1400,14 @@ with tab_lab:
                 fig_ic.update_layout(height=300, barmode="group", margin=dict(t=20),
                                      legend=dict(orientation="h", y=-0.2))
                 st.plotly_chart(fig_ic, width="stretch")
-            st.warning("Machine-learning models find patterns in noise easily. Trust it only if "
-                       "the 2019+ numbers and the luck test hold up. Research only, not financial "
-                       "advice.")
+            st.info("**How to read it.** Machine-learning models find patterns in noise easily, "
+                    "so the 2019+ numbers and the luck test are the ones that count. Section 6 "
+                    "runs a much bigger version of this on every signal on the site.")
         else:
             st.caption("Takes about a minute the first time, then it's saved for 6 hours.")
+
+        # ---- 6. ML everything (built every night by ml_lab.py) ----------------------------------
+        ml_tab.render(yahoo_url)
 
 # ==================================================================================
 # Options: dealer gamma, levels, volatility (options_tab.py; runs as its own fragment)

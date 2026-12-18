@@ -261,7 +261,7 @@ def build_plan(force=False):
     for t, ls in lines.items():
         md += [f"### {t}", *[f"- {x}" for x in ls], ""]
     md += ["Levels from Yahoo option chains (open interest from the last close) and the last "
-           "sessions' 5-minute volume. Rules-based summary, not advice.",
+           "sessions' 5-minute volume. Rules-based summary.",
            "", f"Charts: {SITE}/?tab=Options"]
     with open(PLAN_FILE, "w") as f:
         f.write("\n".join(md) + "\n")

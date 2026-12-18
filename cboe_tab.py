@@ -202,8 +202,7 @@ def render(winner_num, asset_px, sig_asset, lead_lag, lag_verdict, colors, regim
     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
     st.caption("Reading: risk-on when the flow points the market's way (above 0 for indexes that "
                "move with it, below 0 for ones that move against it). Lead / lag and the "
-               "next-20-day numbers are tested the same way as the signals above. Past "
-               "patterns, not advice.")
+               "next-20-day numbers are tested the same way as the signals above.")
 
     with st.expander("How the correlation composite is built"):
         st.markdown(

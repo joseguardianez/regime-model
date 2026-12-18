@@ -36,7 +36,7 @@ This project estimates which economic regime the market is pricing in, from the 
 12. **Look at the economy.** Click **Macro** to compare the economy's quad with your stock vote, build your own GDP from FRED series, and see the class 137A Monte Carlo forecast of the next 3 years of quads (details below).
 13. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
 14. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
-15. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, and a machine-learning version (details below).
+15. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, a machine-learning version, and the nightly ML model trained on every signal (details below).
 16. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
 17. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
 
@@ -80,7 +80,7 @@ Each one shows total return, return per year, volatility, Sharpe ratio (return a
 - Year-by-year returns.
 - A luck test: the strategy's timing shifted to 1,000 random dates. Real skill should beat at least 95% of the random versions.
 
-**Read before trusting it:** the 20 stocks were chosen with getETF using data through 2026, which includes the backtest years, so the bucket strategies have a head start they wouldn't have had in real time. The quad calendar is known with hindsight, and testing many versions makes the best one look better than it will be. **Download backtest CSV** saves every strategy's daily returns.
+**What the numbers leave out:** the 20 stocks were chosen with getETF using data through 2026, which includes the backtest years, so the bucket strategies have a head start they wouldn't have had in real time. The quad calendar is known with hindsight, and testing many versions makes the best one look better than it will be. **Download backtest CSV** saves every strategy's daily returns.
 
 ---
 
@@ -106,6 +106,26 @@ Research aimed at making the model better. The code is in `lab.py`.
 The best version is chosen using **2010-2018 only** and then graded on **2019 onward**, years it never saw. By default the winner can only come from the sector ETFs or the walk-forward picks: your 20 stocks were chosen with data that includes the test years, so they're shown for comparison but can't win unless you switch **Pick the winner from** to include them. If FRED can't be reached from the server, the GDP/CPI quad uses the saved copy in `macro_data.csv`. The tab shows that version against buy & hold QQQ and SPY and holding all 4 buckets equally, all 120+ versions with their before and after results, how well the 2010-2018 ranking predicted the 2019+ ranking, a luck test, this year's walk-forward buckets, and **today's pick**: which buckets and tickers the optimized model holds now and how much is invested. It also tests **the simple version**, holding all four buckets equally, with and without the gamma cut and volatility targeting. Nothing there is chosen by the optimizer, so its 2019+ numbers aren't inflated by picking the best of many.
 
 **5. Machine-learning version.** Click **Train and test the model** (about a minute the first time). A gradient-boosting model from scikit-learn predicts which bucket will beat the other three over the next 21 trading days. It uses only what was known each day: relative strength over 10, 20 and 60 days, 20-day volatility, the share of BUY votes, VIX vs VIX3M, dealer gamma (from the day before) and the GDP/CPI quad. It's walk-forward: every January it's retrained on earlier years only, leaving a one-month gap so no answer leaks into training, then it holds the 2 buckets it likes best (5-day average of its predictions) for that year. It runs on the walk-forward buckets and on the sector ETFs, never on your current 20 stocks, so there's no hindsight. The tab shows its results for 2013-2018 and 2019+ against holding all four buckets and QQQ, a luck test, and how well its predictions lined up with what happened each year.
+
+**6. ML everything (retrained every night).** `ml_lab.py` puts every signal on the site into one daily table (each bucket's momentum, volatility and BUY/SELL votes, your 20-stock regime vote, the VIX family, dealer gamma, both macro quads, all 13 Cboe indexes, the credit and growth ratios, the yield curve and the expiration calendar) and learns three things from it, walk-forward from 2013:
+
+- **Which buckets:** boosted trees and a linear model rank the 4 buckets on next month's return vs the others (top 2, or a 40/30/20/10 tilt).
+- **How much to invest:** boosted trees forecast whether the buckets beat T-bills next month; a linear model forecasts next month's volatility, and investing 15% ÷ that forecast (at most 100%) is a volatility target.
+- **Crash gauge:** the chance QQQ is down 5% or more at some point in the next 21 trading days.
+
+Each January the tree models tune themselves on the two years before (three model sizes, then they leave out any group of inputs that made those years worse). Every bucket choice is combined with every sizing choice (16 setups), plus a version that each month switches to whichever setup did best over the past 2 years. Each input group's value is measured by scrambling it on the years the model never saw.
+
+What came out (Dec 2026 run, 2015 onward):
+
+| | Sharpe | Worst drop |
+|---|---|---|
+| All 4 buckets, sized by the volatility forecast (the **ML model** the site uses) | 0.91 | −20% |
+| All 4 buckets equally, always invested | 0.89 | −30% |
+| Buy & hold QQQ | 0.75 | −35% |
+| Self-picking (best setup of the last 2 years) | 0.59 | −40% |
+| Lab's optimized pick (Tracker rules; 2019+ only: 0.43) | 0.67 | −26% |
+
+Rotating between buckets with either model did worse than holding all 4, and timing with return forecasts didn't help; what held up was sizing by forecast volatility. The inputs that helped most were market trend (QQQ and the buckets' own recent returns and distance from their highs), VIX term structure and the credit and growth ratios. Your 20-stock regime vote, bucket momentum, the OECD quad, options expiration and the Cboe strategy indexes added nothing. The crash gauge (logistic regression on VIX, VIX/VIX3M, credit, QQQ's distance from its high, QQQ volatility, the correlation composite and VVIX) scores 0.61 (0.5 = coin flip), about the same as VIX alone; the boosted trees on every input scored 0.55. The setup was chosen after seeing these years, so `ml_live.csv`, which records what the model says each night, is the clean test from here on.
 
 ## Options tab
 
@@ -178,7 +198,7 @@ What the tab shows:
 - **Combined warning score:** the number of signals warning each day, charted against the chosen asset, with a table of what it did next at each score.
 - **Look at one signal:** a chart of any single signal with its warning days marked, plus its lead/lag profile.
 
-In the sidebar you can change the ratio lookback (65 days is about 13 weeks) and choose which signals to include. No indicator times the market reliably, so treat this tab as a way to test ideas, not as trading advice.
+In the sidebar you can change the ratio lookback (65 days is about 13 weeks) and choose which signals to include. The scorecard shows how each one has actually done, so you can see which ones lead and which ones only move with the market.
 
 ### Options signals (Cboe)
 
@@ -199,7 +219,7 @@ Below the signals above, the tab pulls Cboe's daily index files (saved in `cboe_
 
 The site measures the direction itself each time, so the labels update if the relationship changes.
 
-- **Early warning:** on when COR1M's Z-score 10'd turns positive (you can raise the bar with the slider) while the stock vote still says quad 1 or 2. The box shows how often it fired, what the asset did over the next 20 days, and how often the stock vote reached quad 3 or 4 within 30 trading days, against the normal rate. With the class rule (above 0) it's on about a third of the time and the edge is small, so it's a heads-up, not a signal to trade.
+- **Early warning:** on when COR1M's Z-score 10'd turns positive (you can raise the bar with the slider) while the stock vote still says quad 1 or 2. The box shows how often it fired, what the asset did over the next 20 days, and how often the stock vote reached quad 3 or 4 within 30 trading days, against the normal rate. With the class rule (above 0) it's on about a third of the time, and since 2018 what followed was about the same as any other day (QQQ +1.3% vs +1.5% over the next 20 days; quad 3 or 4 within 30 days 51% vs 50%).
 - **The flows, over the regime model:** the chosen flows on one chart with the Regime Winner shaded behind them and the asset on the right axis.
 - **Correlation composite:** Dr. N's idea of one score from all six implied-correlation indexes: each one's RSI 10'd and Z-score 10'd averaged together and capped at −10 and +10. Above 0 = stocks expected to move together more than usual.
 - **Scorecard:** each index's direction, latest flow, risk-on or risk-off reading, lead/lag, what the asset did next when it read risk-off vs risk-on, sign flips per year, and its average level in each regime.
@@ -271,6 +291,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
 | `cboe.py` / `cboe_tab.py` | Cboe options signals: the class Tactical flows, the correlation composite, the early warning, and their part of the Warning signals tab. |
 | `macro_lab.py` / `macro_tab.py` | The Macro tab: class 137A quads, the build-your-own-GDP mix, the Monte Carlo forecast and the top-down vs bottom-up comparison. |
+| `ml_lab.py` / `ml_tab.py` | ML everything: the nightly table of every signal, the walk-forward models, what each input is worth, and Lab section 6. Results in `ml_all.json`, nightly picks in `ml_live.csv`. |
 | `data_sources.py` | Downloads the Cboe, OECD and FRED data into `cboe_data.csv`, `oecd_data.csv` and `fred_extra.csv` (run by the daily job). |
 | `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |
 | `options_lab.py` | Options math: option chains, implied volatility, dealer gamma, flip and walls, surfaces, volume profile and the plan text. |
@@ -307,9 +328,6 @@ python regime_model.py --source excel --file "your_workbook.xlsx"
 - **The Python version matches the spreadsheet exactly.** On the spreadsheet's own prices, the Python code reproduces every stock's vote, all four regime scores and the Regime Winner on every day from Dec 31, 2018 onward.
 - **The spreadsheet's VIX is frozen.** In the class template the VIX column stays at 17.44 from Oct 31, 2025 onward, and the SPWH sheet has no VIX from Apr 6, 2026. The website uses the real VIX from Yahoo, so its last year of results differs from the spreadsheet.
 - **The short MACD window is 15 days.** The spreadsheet's header says 13, but its formula averages 15 days, so the code uses 15 to match.
-
-## Disclaimer
-This is an educational project. It is not investment advice.
 
 ## Credits
 Built by [@joseguardianez](https://github.com/joseguardianez). The regime framework follows the growth/inflation "quad" approach used in the course's `ETF_Bucketing.xlsm` file. Python code and website built with help from Claude (Anthropic). Price data comes from Yahoo Finance through the `yfinance` package.

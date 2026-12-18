@@ -285,10 +285,10 @@ def render(winner_num, asset_px, asset_name, load_macro_inputs, colors):
     out["Most likely"] = fc["modal"]
     st.download_button("Download the forecast CSV", out.round(4).to_csv(index_label="Month"),
                        "quad_forecast.csv", "text/csv")
-    st.warning(
-        "**How to read it.** This is the class method, not a prediction anyone can trade on. "
-        "As in the spreadsheet, each run gets one random draw per series, so the odds mostly "
+    st.info(
+        "**How to read it.** Each bar is the share of the runs that landed in each quad that "
+        "month. As in the spreadsheet, each run gets one random draw per series, so the odds "
         "show how sure the trend-and-cycle model is, not every way the economy could go. Excel's "
         "FORECAST.ETS is replaced here by the same kind of model (Holt-Winters exponential "
-        "smoothing), so months can differ from the class sheet. Research only, not financial "
-        "advice.")
+        "smoothing), so some months can differ from the class sheet. Change the seed to see "
+        "which months flip by chance.")

@@ -206,7 +206,9 @@ def render(yahoo_url):
             vix_lv = None
     lines = ol.plan_lines(lv, vp, vix_lv, upcoming_expirations(), scale)
     st.markdown("**Levels to watch right now**\n" + "\n".join(f"- {x}" for x in lines))
-    st.caption("Rules-based summary of the data, not a prediction or advice.")
+    st.caption("Each line comes straight from the levels below: where price sits against the "
+               "gamma flip, the call and put walls and the busiest volume prices, and which "
+               "expirations are coming up.")
 
     # ---- Levels chart ----------------------------------------------------------------------
     if bars is not None and len(bars):
@@ -472,4 +474,4 @@ def render(yahoo_url):
     st.caption("Free data can't recreate his intraday tools exactly: Yahoo has no history of "
                "option chains (so these levels can't be backtested until the daily job has "
                "saved months of them), no live dealer positioning and no tick-by-tick order "
-               "flow. Research only, not financial advice.")
+               "flow.")

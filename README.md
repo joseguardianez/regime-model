@@ -32,15 +32,33 @@ This project estimates which economic regime the market is pricing in, from the 
 
    These changes are just for you. Your buckets and outside assets are saved in the page link, so they stay when you reload. Bookmark the link to keep them.
 10. **Download the data (optional).** Click **Download CSV** at the bottom for every date's votes, scores and Regime Winner. Open **All data** to browse it on the page.
-11. **Check the Warning signals tab.** Click **Warning signals** at the top of the page to see market indicators that may move before stocks do, plus the Cboe options signals and the COR1M early warning (details below).
-12. **Look at the economy.** Click **Macro** to compare the economy's quad with your stock vote, build your own GDP from FRED series, and see the class 137A Monte Carlo forecast of the next 3 years of quads (details below).
-13. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
-14. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
-15. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, a machine-learning version, and the nightly ML model trained on every signal (details below).
-16. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
-17. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
+11. **Run the model on your own stocks.** Click **My portfolio**, type what you own (one line each: account, ticker, shares), and the site shows which regime each stock likes and what the model's tools would have done with each account (details below).
+12. **Check the Warning signals tab.** Click **Warning signals** at the top of the page to see market indicators that may move before stocks do, plus the Cboe options signals and the COR1M early warning (details below).
+13. **Look at the economy.** Click **Macro** to compare the economy's quad with your stock vote, build your own GDP from FRED series, and see the class 137A Monte Carlo forecast of the next 3 years of quads (details below).
+14. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
+15. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
+16. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, a machine-learning version, and the nightly ML model trained on every signal (details below).
+17. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
+18. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
 
 Only the tab you're on runs, so the site responds quickly, and the address bar remembers the tab (for example `https://jose-regime-model.streamlit.app/?tab=Options`), so you can bookmark any tab.
+
+---
+
+## My portfolio tab
+
+Runs the model on **your** holdings instead of its 20 stocks. Your holdings are kept only in the page link (the `pf=` part of the address), never on the server or in this repo. Bookmark the link to keep them, and share the plain site address if you don't want anyone to see them.
+
+1. **Type your holdings**, one per line: `Main VOO 5.2` (account, ticker, shares). Add `@151.22` for your average cost to see gain or loss, `Main CASH 2314.79` for cash, or `Roth QQQ $900` for a dollar amount. Account names can be anything.
+2. **Your accounts now.** Each account is priced separately at the latest Yahoo quote (after-hours included), with each holding's best regime from the getETF method. A bar chart shows how each account splits across the four regime buckets next to the model's own 25% each.
+3. **Which regime each stock likes.** Each stock's yearly return on days in each regime of the 20-stock vote, with today's regime marked.
+4. **What the model's tools say today**, account by account:
+   - **Volatility sizing** (the setup the ML lab picked): a linear model forecasts the mix's swings over the next month and invests 15% ÷ that forecast, never more than 100%.
+   - **Regime filter:** In when the mix has beaten T-bills on past days in today's regime.
+   - **ML timing:** logistic regression on the VIX, VIX/VIX3M, the mix's momentum and swings and the regime; half invested when it gives less than even odds of beating T-bills over the next month.
+   - **Regime-picked stocks:** the top half of the account's stocks by their average return so far in today's regime.
+   - The market-wide **crash gauge** from Lab section 6.
+5. **Backtest.** Pick an account to see what each tool would have done with today's weights held back in time, next to QQQ, SPY and the model's own pick. Every model is retrained each January on earlier data only, trades happen the day after each signal, and uninvested money earns T-bills. A stock that started trading inside the test only counts from then.
 
 ---
 
@@ -291,6 +309,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
 | `cboe.py` / `cboe_tab.py` | Cboe options signals: the class Tactical flows, the correlation composite, the early warning, and their part of the Warning signals tab. |
 | `macro_lab.py` / `macro_tab.py` | The Macro tab: class 137A quads, the build-your-own-GDP mix, the Monte Carlo forecast and the top-down vs bottom-up comparison. |
+| `portfolio_tab.py` | The My portfolio tab: runs the model on holdings you type in (kept only in the page link). |
 | `ml_lab.py` / `ml_tab.py` | ML everything: the nightly table of every signal, the walk-forward models, what each input is worth, and Lab section 6. Results in `ml_all.json`, nightly picks in `ml_live.csv`. |
 | `data_sources.py` | Downloads the Cboe, OECD and FRED data into `cboe_data.csv`, `oecd_data.csv` and `fred_extra.csv` (run by the daily job). |
 | `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |

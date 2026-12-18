@@ -2,10 +2,10 @@
 Bottoms-Up Regime Segmentation: interactive web app
 ===================================================
 
-Same model as regime_model.py, as a website built with Streamlit, plus a
-"Warning signals" tab with market indicators that may move before stocks do (including the
-Cboe options signals in cboe_tab.py) and a "Macro" tab (macro_tab.py) with the class 137A
-quad forecast.
+Same model as regime_model.py, as a website built with Streamlit, plus a "My portfolio"
+tab (portfolio_tab.py) that runs the model on your own holdings, a "Warning signals" tab
+with market indicators that may move before stocks do (including the Cboe options signals
+in cboe_tab.py) and a "Macro" tab (macro_tab.py) with the class 137A quad forecast.
 
 Run it on your computer:     streamlit run streamlit_app.py
 Put it online for free:      push this file + requirements.txt to GitHub, then deploy
@@ -33,6 +33,7 @@ import lab
 import macro_tab
 import ml_tab
 import options_tab
+import portfolio_tab
 
 # ----------------------------------------------------------------------------------
 # Default settings: edit these here (or change them in the sidebar while the app runs)
@@ -695,9 +696,10 @@ def compare_box(label, key):
     return t, px
 
 # Lazy tabs: only the open tab runs, and the URL remembers it (?tab=Lab)
-tab_model, tab_signals, tab_macro, tab_add, tab_bt, tab_lab, tab_opt, tab_track = st.tabs(
-    ["Regime model", "Warning signals", "Macro", "Add tickers", "Backtest", "Lab", "Options",
-     "Tracker"],
+(tab_model, tab_pf, tab_signals, tab_macro, tab_add, tab_bt, tab_lab, tab_opt,
+ tab_track) = st.tabs(
+    ["Regime model", "My portfolio", "Warning signals", "Macro", "Add tickers", "Backtest",
+     "Lab", "Options", "Tracker"],
     key="tab", bind="query-params")
 
 # ==================================================================================
@@ -813,6 +815,13 @@ with tab_model:
 # ==================================================================================
 # Tab 3: add tickers (written before tab 2's code so tab 2 can stop early safely)
 # ==================================================================================
+# ==================================================================================
+# My portfolio: the model run on your own holdings (kept only in the page link)
+# ==================================================================================
+with tab_pf:
+    if tab_pf.open:
+        portfolio_tab.render(winner_num, REGIMES, COLORS, rank_tickers, yahoo_url, yahoo_column)
+
 with tab_add:
     if tab_add.open:
         st.markdown(

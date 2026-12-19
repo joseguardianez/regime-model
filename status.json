@@ -1,16 +1,16 @@
 {
-  "date": "2026-12-16",
+  "date": "2026-12-17",
   "regime": "Deflation",
   "scores": {
-    "Disinflation": 0.421,
-    "Reflation": 0.358,
-    "Stagflation": 0.358,
-    "Deflation": 0.642
+    "Disinflation": 0.432,
+    "Reflation": 0.347,
+    "Stagflation": 0.368,
+    "Deflation": 0.632
   },
-  "gex_bn": 3.15,
-  "gex_date": "2026-12-17",
+  "gex_bn": 8.51,
+  "gex_date": "2026-12-18",
   "gamma": "positive",
-  "vix_vs_vix3m_5d": 0.982,
+  "vix_vs_vix3m_5d": 0.964,
   "fear": false,
   "macro_quad": "Reflation",
   "macro_source": "GDPC1: BEA, CPIAUCSL: BLS",
@@ -59,10 +59,10 @@
         ],
         "Stagflation": [
           "CVX",
-          "XLE",
           "DBC",
           "XOM",
-          "YTRA"
+          "YTRA",
+          "HSY"
         ],
         "Deflation": [
           "XLP",
@@ -92,10 +92,10 @@
         ],
         "Stagflation": [
           "CVX",
-          "XLE",
           "DBC",
           "XOM",
-          "YTRA"
+          "YTRA",
+          "HSY"
         ],
         "Deflation": [
           "XLP",
@@ -125,10 +125,10 @@
         ],
         "Stagflation": [
           "CVX",
-          "XLE",
           "DBC",
           "XOM",
-          "YTRA"
+          "YTRA",
+          "HSY"
         ],
         "Deflation": [
           "XLP",
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.6946204545628538
+      "invested": 0.6522365319241975
     },
     "Lab's optimized pick": {
       "buckets": {
@@ -161,14 +161,19 @@
     }
   },
   "tracker": {
-    "Four buckets, equal weight": 9588.22,
-    "Four buckets + gamma cut": 9544.97,
-    "Four buckets + vol target": 9682.46,
-    "Lab's optimized pick": 9995.0,
-    "Buy & hold QQQ": 9708.12,
-    "Buy & hold SPY": 9498.31
+    "Four buckets, equal weight": 9844.36,
+    "Four buckets + gamma cut": 9687.85,
+    "Four buckets + vol target": 9858.13,
+    "Lab's optimized pick": 10076.21,
+    "Buy & hold QQQ": 10140.39,
+    "Buy & hold SPY": 9811.99
   },
   "notes": [],
+  "cor1m": 12.7,
+  "cor1m_date": "2026-12-18",
+  "cor1m_z": -0.13,
+  "cor_composite": -1.07,
+  "early_warning": false,
   "expirations_alerted": [
     "2026-12-16 VIX expiration",
     "2026-12-18 Quad witching"

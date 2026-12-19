@@ -841,7 +841,8 @@ with tab_model:
 # ==================================================================================
 with tab_pf:
     if tab_pf.open:
-        portfolio_tab.render(winner_num, REGIMES, COLORS, rank_tickers, yahoo_url, yahoo_column)
+        portfolio_tab.render(winner_num, REGIMES, COLORS, rank_tickers, yahoo_url, yahoo_column,
+                             warnings_fn=lambda: signal_flags(list(SIGNALS), lookback))
 
 with tab_add:
     if tab_add.open:

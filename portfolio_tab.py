@@ -27,6 +27,7 @@ import yfinance as yf
 
 import lab
 import ml_lab
+import regime_model as rm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRA = ["^VIX", "^VIX3M", "^IRX", "SPY", "QQQ"]
@@ -369,7 +370,7 @@ def crash_gauge():
 # ----------------------------------------------------------------------------------
 # The tab
 # ----------------------------------------------------------------------------------
-def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
+def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column, warnings_fn=None):
     st.markdown(
         "Type what you own and the site runs its model on **your stocks**: which regime each "
         "one likes, and what the model's tools (volatility sizing, the regime filter, "
@@ -405,7 +406,16 @@ def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
     if df.empty:
         st.info("Type your holdings above (or load the example) to run the model on them.")
         return
+    t_bs, t_ov = st.tabs(["Buy or sell", "Accounts and backtest"])
+    with t_ov:
+        ctx = overview(df, regime, regimes, colors, rank_fn, yahoo_url, yahoo_column)
+    with t_bs:
+        buy_sell(ctx, regime, regimes, warnings_fn)
 
+
+def overview(df, regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
+    """Sections 1-4: the accounts, each stock's regimes, today's readings and the backtest.
+    Returns what the Buy or sell tab needs (None if nothing could be priced)."""
     # ---- 1. Accounts right now ----------------------------------------------------------
     stocks = [t for t in dict.fromkeys(df["Ticker"]) if t != "CASH"]
     live = live_prices(tuple(stocks)) if stocks else {}
@@ -493,6 +503,8 @@ def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
         return
     any_run = runs.get("All accounts") or next(iter(runs.values()))
     today_q = any_run["today"]["regime"]
+    ctx = {"df": df, "accounts": accounts, "value_by": value_by, "runs": runs, "all_t": all_t,
+           "today_q": today_q}
     st.subheader("2. Which regime each of your stocks likes")
     if today_q:
         st.caption(f"The site's regime today: **{regimes[today_q - 1]}**. Yearly return of "
@@ -609,3 +621,266 @@ def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column):
             "of the mix, not of what you actually owned. Sharpe is return above T-bills per "
             "unit of swing; worst drop is the biggest fall from a high. A line only beats "
             "**Your mix as is** if it does so over the whole test, not just in one crash.")
+    return ctx
+
+
+# ----------------------------------------------------------------------------------
+# Buy or sell: three checks per stock, combined into one call
+# ----------------------------------------------------------------------------------
+CALL_COLORS = {"Buy": "#2ca02c", "Hold": "#8c8c8c", "Sell": "#d62728"}
+WARN_SELL, WARN_BUY = 0.6, 0.4     # same cut-offs as the Warning signals tab's overall read
+
+
+def word(x):
+    return "" if pd.isna(x) else "Buy" if x > 0 else "Sell" if x < 0 else "No opinion"
+
+
+def gauge_history():
+    """The ML lab's weekly crash-gauge readings (walk-forward), as a date-indexed series."""
+    path = os.path.join(HERE, "ml_all.json")
+    if not os.path.exists(path):
+        return pd.Series(dtype=float)
+    with open(path) as f:
+        h = json.load(f).get("warning", {}).get("history", {})
+    if not h.get("dates"):
+        return pd.Series(dtype=float)
+    return pd.Series(h["prob"], index=pd.to_datetime(h["dates"]), dtype=float)
+
+
+def warning_share(warnings_fn):
+    """Share of the Warning signals tab's signals that are flashing each day."""
+    if warnings_fn is None:
+        return pd.Series(dtype=float)
+    try:
+        sigs = warnings_fn()
+    except Exception:
+        return pd.Series(dtype=float)
+    flags = pd.DataFrame({n: s["warning"] for n, s in sigs.items()})
+    if flags.empty:
+        return pd.Series(dtype=float)
+    return flags.sum(axis=1, min_count=1) / flags.notna().sum(axis=1).replace(0, np.nan)
+
+
+@st.cache_data(ttl=6 * 60 * 60, show_spinner="Scoring each stock...")
+def score_stocks(all_tickers, regime, warn_share):
+    """Every day's three checks and the call for each stock, plus the market check.
+    Each check only uses what was known at that day's close."""
+    adj = load_history(all_tickers)
+    index = adj.index
+    cash = lab.tbill_daily(adj["^IRX"], index) if "^IRX" in adj else pd.Series(0.0, index=index)
+    reg = regime.reindex(index).ffill(limit=5) if regime is not None else \
+        pd.Series(np.nan, index=index)
+    prev = reg.shift(1)
+
+    # Market check: crash gauge vs its usual level so far, plus the share of warnings on
+    g = gauge_history()
+    gauge = g.reindex(index, method="ffill").shift(1) if len(g) else pd.Series(np.nan, index=index)
+    normal = gauge.expanding(min_periods=130).median()
+    g_pt = pd.Series(np.where(gauge > normal, -1.0, 1.0), index=index).where(
+        gauge.notna() & normal.notna(), 0.0)
+    w = warn_share.reindex(index).ffill(limit=5) if len(warn_share) else \
+        pd.Series(np.nan, index=index)
+    w_pt = pd.Series(np.where(w >= WARN_SELL, -1.0, np.where(w < WARN_BUY, 1.0, 0.0)),
+                     index=index).where(w.notna(), 0.0)
+    market = pd.DataFrame({"gauge": gauge, "normal": normal, "warn": w, "g_pt": g_pt,
+                           "w_pt": w_pt, "m_pt": np.sign(g_pt + w_pt)})
+
+    vix = adj["^VIX"]
+    parts = {}
+    for t in all_tickers:
+        if t not in adj or adj[t].notna().sum() < 60:
+            continue
+        close = adj[t].dropna()
+        vote = rm.stock_signals(close, vix.reindex(close.index).ffill())["vote"].reindex(index)
+        v_pt = (vote * 2 - 1).fillna(0.0)
+        ex = adj[t].pct_change(fill_method=None) - cash
+        fit = pd.Series(np.nan, index=index)
+        days = pd.Series(np.nan, index=index)
+        for q in (1, 2, 3, 4):
+            mask = pd.Series(np.where(prev.eq(q), 1.0, np.nan), index=index)
+            e = ex * mask
+            on = reg.eq(q)
+            fit[on] = (e.expanding().mean() * 252)[on]
+            days[on] = e.expanding().count()[on]
+        fit = fit.where(days >= MIN_DAYS)
+        f_pt = np.sign(fit).fillna(0.0)
+        score = v_pt + f_pt + market["m_pt"]
+        has = adj[t].notna()
+        call = pd.Series(np.where(score > 0, "Buy", np.where(score < 0, "Sell", "Hold")),
+                         index=index).where(has)
+        pos = pd.Series(np.where(score > 0, 1.0, np.where(score < 0, 0.0, np.nan)),
+                        index=index).ffill().fillna(1.0).where(has)
+        parts[t] = pd.DataFrame({"vote": vote, "v_pt": v_pt, "fit": fit, "f_pt": f_pt,
+                                 "score": score, "call": call, "pos": pos})
+    reg_start = reg.first_valid_index()
+    live = None if reg_start is None else \
+        index[min(index.get_indexer([reg_start])[0] + WARMUP, len(index) - 1)]
+    return parts, market, cash, live
+
+
+def follow_returns(pos, r, cash):
+    """One stock: in on Buy, T-bills on Sell, no change on Hold, traded the day after."""
+    held = pos.shift(1)
+    return (held * r.fillna(0) + (1 - held) * cash - held.diff().abs().fillna(0) * COST
+            ).where(held.notna())
+
+
+def follow_account(weights_items, all_tickers, parts, cash):
+    """An account at your weights, where a Sell moves that stock's share to T-bills."""
+    adj = load_history(all_tickers)
+    tick = [t for t, _ in weights_items if t in parts]
+    if not tick:
+        return None, None
+    w0 = pd.Series(dict(weights_items))[tick]
+    w0 = w0 / w0.sum()
+    R = adj[tick].pct_change(fill_method=None)
+    W = R.notna().astype(float).mul(w0, axis=1)
+    W = W.div(W.sum(axis=1), axis=0)
+    E = (W * pd.DataFrame({t: parts[t]["pos"] for t in tick}).fillna(0.0)).shift(1)
+    inv = E.sum(axis=1, min_count=1)
+    ret = (E * R.fillna(0)).sum(axis=1, min_count=1) + (1 - inv) * cash \
+        - E.diff().abs().sum(axis=1).fillna(0) * COST
+    return ret.where(inv.notna()), inv
+
+
+def per_year(s):
+    if pd.isna(s["Per year"]):
+        return ""
+    return f"{s['Per year']:+.1%}/yr, worst drop {s['Worst drop']:.0%}"
+
+
+def buy_sell(ctx, regime, regimes, warnings_fn):
+    if not ctx:
+        st.info("Type holdings Yahoo can price to get a call for each stock.")
+        return
+    share = warning_share(warnings_fn)
+    parts, market, cash, live = score_stocks(ctx["all_t"], regime, share)
+    if not parts:
+        st.warning("Not enough price history to score these stocks.")
+        return
+    adj = load_history(ctx["all_t"])
+    today_q = ctx["today_q"]
+    reg_name = regimes[today_q - 1] if today_q else "today's regime"
+    st.markdown(
+        "Each stock gets three checks, and each check says **Buy** (+1), **Sell** (−1) or has no "
+        "opinion (0). More buys than sells = **Buy**, more sells = **Sell**, a tie = **Hold**.")
+    with st.expander("The three checks"):
+        st.markdown(
+            "1. **Stock trend**: the model's own rule for one stock. Buy when MACD and RSI are "
+            "both positive; it switches to the short-window versions when the VIX says the "
+            "market is stressed. It's the same rule each of the 20 voting stocks uses.\n"
+            "2. **Regime fit**: has this stock beaten T-bills on past days in today's regime? "
+            "Only days before today count, and it needs 60 days of that regime first.\n"
+            "3. **Market**: the crash gauge against its usual level (above = Sell, below = Buy) "
+            f"plus the Warning signals tab ({WARN_SELL:.0%} or more of the signals on = Sell, "
+            f"under {WARN_BUY:.0%} = Buy). The two add up to one vote, the same for every "
+            "stock. The warning signals use the sidebar's ratio lookback.")
+    m = market.iloc[-1]
+    bits = []
+    if pd.notna(m["gauge"]) and pd.notna(m["normal"]):
+        bits.append(f"crash gauge {m['gauge']:.0%} vs its usual {m['normal']:.0%} "
+                    f"({word(m['g_pt'])})")
+    if pd.notna(m["warn"]):
+        bits.append(f"{m['warn']:.0%} of warning signals on ({word(m['w_pt'])})")
+    st.markdown(f"**Market check today: {word(m['m_pt'])}**" +
+                (" · " + " · ".join(bits) if bits else ""))
+
+    def paint(v):
+        return f"color: {CALL_COLORS[v]}" if v in CALL_COLORS else ""
+
+    for a, v in ctx["value_by"].items():
+        if a == "All accounts":
+            continue
+        rows = []
+        for tkr in v.sort_values(ascending=False).index:
+            p = parts.get(tkr)
+            if p is None or p["call"].notna().sum() == 0:
+                continue
+            calls = p["call"].dropna()
+            row = p.loc[calls.index[-1]]
+            other = calls[calls != calls.iloc[-1]]
+            since = calls.index[calls.index > other.index[-1]][0] if len(other) else calls.index[0]
+            rows.append({
+                "Ticker": tkr, "Call": row["call"], "Stock trend": word(row["v_pt"]),
+                "Regime fit": word(row["f_pt"]) + ("" if pd.isna(row["fit"]) else
+                                                    f" ({row['fit']:+.0%}/yr vs T-bills)"),
+                "Market": word(market.loc[row.name, "m_pt"]),
+                "Score": f"{row['score']:+.0f}", "Call since": f"{since:%b %d, %Y}",
+                "% of account's stocks": f_pct(v[tkr] / v.sum())})
+        if not rows:
+            continue
+        st.markdown(f"**{a}**")
+        r = ctx["runs"].get(a)
+        if r is not None and pd.notna(r["today"]["vol_size"]):
+            d = ctx["df"][ctx["df"]["Account"] == a]
+            total = d["Value"].sum()
+            stock_v = total - d.loc[d["Ticker"] == "CASH", "Value"].sum()
+            st.caption(f"How much: volatility sizing would keep {r['today']['vol_size']:.0%} of "
+                       f"this account in stocks; right now it's {stock_v / total:.0%}.")
+        st.dataframe(pd.DataFrame(rows).style.map(paint, subset=["Call"]), hide_index=True,
+                     width="stretch")
+    st.caption(f"Regime fit is the stock's yearly return above T-bills on past {reg_name} days. "
+               "Call since = the first day of the current call.")
+
+    # ---- Track record --------------------------------------------------------------------
+    if live is None:
+        return
+    st.subheader("Track record of the calls")
+    last = adj.index[-1]
+    st.caption(f"{live:%b %d, %Y} to {last:%b %d, %Y}, starting one year after the regime "
+               "series does. Following the calls = in on Buy, out to T-bills on Sell, no change "
+               "on Hold, trading the day after each call at 5 basis points.")
+    rows = []
+    for tkr, p in parts.items():
+        r = adj[tkr].pct_change(fill_method=None)
+        fwd = adj[tkr].shift(-20) / adj[tkr] - 1
+        sub = pd.DataFrame({"call": p["call"], "fwd": fwd}).loc[live:].dropna()
+        g = sub.groupby("call")["fwd"].agg(["mean", "count"])
+        n = g["count"].sum()
+        held = p["pos"].loc[live:]
+        row = {"Ticker": tkr}
+        for c in ("Buy", "Hold", "Sell"):
+            row[f"Next 20 days after {c}"] = "" if c not in g.index else \
+                f"{g.loc[c, 'mean']:+.1%} ({g.loc[c, 'count'] / n:.0%} of days)"
+        row["Following the calls"] = per_year(lab.stats(follow_returns(p["pos"], r, cash)
+                                                        .loc[live:], cash))
+        row["Just holding"] = per_year(lab.stats(r.loc[live:], cash))
+        row["Trades per year"] = f"{held.diff().abs().sum() / max(len(held.dropna()) / 252, 0.1):.0f}"
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+    rows = []
+    for a, v in ctx["value_by"].items():
+        items = tuple(sorted((t, float(x)) for t, x in v.items()))
+        ret, inv = follow_account(items, ctx["all_t"], parts, cash)
+        if ret is None or a not in ctx["runs"]:
+            continue
+        base = ctx["runs"][a]["rets"]["Your mix as is"]
+        s0 = max(live, ret.first_valid_index(), base.first_valid_index())
+        sf, sb = lab.stats(ret.loc[s0:], cash), lab.stats(base.loc[s0:], cash)
+        rows.append({"Account": a, "Following the calls": per_year(sf),
+                     "Sharpe (calls)": "" if pd.isna(sf["Sharpe"]) else f"{sf['Sharpe']:.2f}",
+                     "Avg in stocks": f_pct(inv.loc[s0:].mean()),
+                     "Your mix as is": per_year(sb),
+                     "Sharpe (as is)": "" if pd.isna(sb["Sharpe"]) else f"{sb['Sharpe']:.2f}"})
+    if rows:
+        st.markdown("**Each account following the calls** (your weights; a Sell moves that "
+                    "stock's share to T-bills until the next Buy)")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+
+    pick = st.selectbox("See where the calls changed", list(parts), key="bs_pick")
+    p, px_ = parts[pick].loc[live:], adj[pick].loc[live:].dropna()
+    fig = go.Figure(go.Scatter(x=px_.index, y=px_, name=pick, line=dict(color="#999", width=1.3)))
+    change = p["call"].ne(p["call"].shift()) & p["call"].notna()
+    for c, sym in (("Buy", "triangle-up"), ("Sell", "triangle-down"), ("Hold", "circle")):
+        pts = p.index[change & p["call"].eq(c)]
+        fig.add_trace(go.Scatter(x=pts, y=px_.reindex(pts), mode="markers", name=c,
+                                 marker=dict(color=CALL_COLORS[c], symbol=sym,
+                                             size=6 if c == "Hold" else 9)))
+    fig.update_layout(height=380, title=f"{pick}: each marker is a new call", hovermode="closest",
+                      legend=dict(orientation="h", y=-0.15), margin=dict(t=40))
+    st.plotly_chart(fig, width="stretch")
+    st.info("**How to read it.** A call is only worth following if the stock did better in the "
+            "20 days after Buy than after Sell, and following the calls beat just holding over "
+            "the whole test, not just in one crash. Many trades per year means the call flips "
+            "often, mostly because of the stock-trend check.")

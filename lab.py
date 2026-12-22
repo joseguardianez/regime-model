@@ -77,6 +77,33 @@ def yield_pct(s):
     return s / 10 if s.dropna().median() > 20 else s
 
 
+def fill_missing(adj, tickers, start, tries=2, wait=3):
+    """yfinance sometimes leaves a ticker out of a big download (for example "database is
+    locked" from its cache when many tickers download at once). Download each missing one on
+    its own, without threads, and add it back. Tickers Yahoo has no data for stay out."""
+    import time
+    import yfinance as yf
+    adj = adj.copy()
+    for t in tickers:
+        if t in adj.columns and adj[t].notna().any():
+            continue
+        for attempt in range(tries):
+            try:
+                data = yf.download(t, start=start, auto_adjust=False, progress=False,
+                                   threads=False)
+                col = data["Adj Close"]
+                if isinstance(col, pd.DataFrame):
+                    col = col.iloc[:, 0]
+                if col.notna().any():
+                    adj[t] = col.reindex(adj.index)
+                    print(f"Downloaded {t} again on its own", flush=True)
+                    break
+            except Exception as err:
+                print(f"Retrying {t} failed:", err, flush=True)
+            time.sleep(wait * (attempt + 1))
+    return adj
+
+
 def tbill_daily(irx, index):
     """Daily return of cash from the 3-month T-bill yield (^IRX)."""
     return (yield_pct(irx).reindex(index).ffill() / 100 / 252).fillna(0)

@@ -96,7 +96,7 @@ def download(tickers, start="2005-01-01", tries=3):
             data = yf.download(tickers, start=start, auto_adjust=False, progress=False)
             adj = data["Adj Close"]
             if len(adj.dropna(how="all")) > 1000:
-                return adj
+                return lab.fill_missing(adj, tickers, start)
         except Exception as err:
             print("Download failed:", err, flush=True)
         time.sleep(20 * (attempt + 1))

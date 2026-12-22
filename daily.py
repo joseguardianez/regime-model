@@ -135,7 +135,7 @@ def download(tickers, start="2005-01-01", tries=3):
             data = yf.download(tickers, start=start, auto_adjust=False, progress=False)
             adj = data["Adj Close"]
             if len(adj.dropna(how="all")) > 1000:
-                return adj
+                return lab.fill_missing(adj, tickers, start)
         except Exception as err:
             print("Download failed:", err)
         time.sleep(20 * (attempt + 1))
@@ -277,6 +277,10 @@ def main():
                      | set(lab.BENCHMARKS))
     px = download(tickers + ["^VIX", "^VIX3M", "^IRX"])
     prices = px[[t for t in tickers if t in px and px[t].notna().any()]].dropna(how="all")
+    missing = [t for t in stocks if t not in prices]
+    if missing:
+        raise RuntimeError(f"Yahoo had no prices for {', '.join(missing)}, even one at a time. "
+                           "The regime vote needs all 20 stocks, so nothing was updated.")
     index = prices.index
     vix = px["^VIX"].reindex(index).ffill()
     cash = lab.tbill_daily(px["^IRX"], index)

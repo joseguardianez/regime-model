@@ -1,24 +1,20 @@
 {
-  "date": "2026-12-17",
+  "date": "2026-12-21",
   "regime": "Deflation",
   "scores": {
-    "Disinflation": 0.432,
-    "Reflation": 0.347,
-    "Stagflation": 0.368,
-    "Deflation": 0.632
+    "Disinflation": 0.474,
+    "Reflation": 0.326,
+    "Stagflation": 0.389,
+    "Deflation": 0.589
   },
-  "gex_bn": 8.51,
-  "gex_date": "2026-12-18",
+  "gex_bn": 5.07,
+  "gex_date": "2026-12-21",
   "gamma": "positive",
-  "vix_vs_vix3m_5d": 0.964,
+  "vix_vs_vix3m_5d": 0.918,
   "fear": false,
   "macro_quad": "Reflation",
   "macro_source": "GDPC1: BEA, CPIAUCSL: BLS",
   "upcoming_expirations": [
-    {
-      "date": "2026-12-18",
-      "event": "Quad witching"
-    },
     {
       "date": "2027-01-15",
       "event": "Monthly options expiration"
@@ -38,6 +34,10 @@
     {
       "date": "2027-03-17",
       "event": "VIX expiration"
+    },
+    {
+      "date": "2027-03-19",
+      "event": "Quad witching"
     }
   ],
   "holdings": {
@@ -59,10 +59,10 @@
         ],
         "Stagflation": [
           "CVX",
+          "XLE",
           "DBC",
           "XOM",
-          "YTRA",
-          "HSY"
+          "YTRA"
         ],
         "Deflation": [
           "XLP",
@@ -92,10 +92,10 @@
         ],
         "Stagflation": [
           "CVX",
+          "XLE",
           "DBC",
           "XOM",
-          "YTRA",
-          "HSY"
+          "YTRA"
         ],
         "Deflation": [
           "XLP",
@@ -105,7 +105,7 @@
           "GLD"
         ]
       },
-      "invested": 0.5
+      "invested": 1.0
     },
     "Four buckets + vol target": {
       "buckets": {
@@ -125,10 +125,10 @@
         ],
         "Stagflation": [
           "CVX",
+          "XLE",
           "DBC",
           "XOM",
-          "YTRA",
-          "HSY"
+          "YTRA"
         ],
         "Deflation": [
           "XLP",
@@ -138,7 +138,7 @@
           "GLD"
         ]
       },
-      "invested": 0.6522365319241975
+      "invested": 0.7462812882937556
     },
     "Lab's optimized pick": {
       "buckets": {
@@ -161,18 +161,18 @@
     }
   },
   "tracker": {
-    "Four buckets, equal weight": 9844.36,
-    "Four buckets + gamma cut": 9687.85,
-    "Four buckets + vol target": 9858.13,
-    "Lab's optimized pick": 10076.21,
-    "Buy & hold QQQ": 10140.39,
-    "Buy & hold SPY": 9811.99
+    "Four buckets, equal weight": 10003.04,
+    "Four buckets + gamma cut": 9773.04,
+    "Four buckets + vol target": 9963.85,
+    "Lab's optimized pick": 10167.21,
+    "Buy & hold QQQ": 10319.43,
+    "Buy & hold SPY": 10012.89
   },
   "notes": [],
-  "cor1m": 12.7,
-  "cor1m_date": "2026-12-18",
-  "cor1m_z": -0.13,
-  "cor_composite": -1.07,
+  "cor1m": 12.38,
+  "cor1m_date": "2026-12-21",
+  "cor1m_z": -1.21,
+  "cor_composite": -2.12,
   "early_warning": false,
   "expirations_alerted": [
     "2026-12-16 VIX expiration",

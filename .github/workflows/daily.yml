@@ -7,6 +7,8 @@ name: Daily update
 #           earlier run couldn't post one
 #   22:30 = 5:30 pm New York in winter (6:30 in summer): Cboe/OECD/FRED data, tracker, status,
 #           economic data, alerts, then the machine-learning model is retrained
+# If one step fails (say Yahoo drops a ticker), the later steps still retrain and save what
+# they can, and the run is still marked failed so you get the email.
 # You can also run any of them from the Actions tab ("data" only refreshes the saved data files;
 # "research" retrains the machine-learning model and saves its full input table to research/).
 on:
@@ -61,12 +63,13 @@ jobs:
         run: python daily.py
 
       - name: Retrain the machine-learning model on every signal
-        if: env.PLAN != 'yes' && inputs.mode != 'data'
+        if: ${{ !cancelled() && env.PLAN != 'yes' && inputs.mode != 'data' }}
         continue-on-error: true
         timeout-minutes: 45
         run: python ml_lab.py ${{ inputs.mode == 'research' && '--dump' || '' }}
 
       - name: Save the results to the repo
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -349,4 +349,4 @@ python regime_model.py --source excel --file "your_workbook.xlsx"
 - **The short MACD window is 15 days.** The spreadsheet's header says 13, but its formula averages 15 days, so the code uses 15 to match.
 
 ## Credits
-Built by [@joseguardianez](https://github.com/joseguardianez). The regime framework follows the growth/inflation "quad" approach used in the course's `ETF_Bucketing.xlsm` file. Python code and website built with help from Claude (Anthropic). Price data comes from Yahoo Finance through the `yfinance` package.
+Built by [@joseguardianez](https://github.com/joseguardianez). The regime framework follows the growth/inflation "quad" approach used in the course's `ETF_Bucketing.xlsm` file. Price data comes from Yahoo Finance through the `yfinance` package.

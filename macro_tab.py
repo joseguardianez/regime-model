@@ -135,10 +135,6 @@ def render(winner_num, asset_px, asset_name, load_macro_inputs, colors):
 
     # ==================================================================================
     st.subheader("2. Build your own GDP")
-    st.markdown(
-        "Dr. N's \"fake GDP\": mix monthly FRED series that move with the economy. Each one is "
-        "turned into an index that starts at **1** and moves by its own % change every month "
-        "(1 × (1 + % change) × (1 + % change) ...), then the indexes are averaged.")
     c1, c2 = st.columns([3, 1])
     picks = c1.multiselect("FRED series", list(ds.FRED_EXTRA)[:-1],
                            default=ml.FAKE_GDP, key="mix_pick",

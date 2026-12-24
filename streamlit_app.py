@@ -649,8 +649,31 @@ st.markdown("""<style>
   h2 { font-size: 1.3rem !important; }
   h3 { font-size: 1.12rem !important; }
   [data-testid="stMetricValue"] { font-size: 1.5rem !important; }
+  .modebar-container { display: none !important; }
 }
 </style>""", unsafe_allow_html=True)
+
+
+# Every table keeps its first column in view when you scroll sideways (handy on phones)
+if not hasattr(st, "_plain_dataframe"):
+    st._plain_dataframe = st.dataframe
+
+
+def dataframe_pinned(data=None, *args, **kwargs):
+    frame = data.data if type(data).__name__ == "Styler" else data
+    if kwargs.get("hide_index") and isinstance(frame, pd.DataFrame) and len(frame.columns) > 2:
+        first = frame.columns[0]
+        cfg = dict(kwargs.get("column_config") or {})
+        old = cfg.get(first)
+        if old is None:
+            cfg[first] = st.column_config.Column(pinned=True)
+        elif isinstance(old, dict) and old.get("pinned") is None:
+            cfg[first] = {**old, "pinned": True}
+        kwargs["column_config"] = cfg
+    return st._plain_dataframe(data, *args, **kwargs)
+
+
+st.dataframe = dataframe_pinned
 st.title("Bottoms-Up Regime Segmentation")
 
 # Buckets come from the page link (?q1=...&q2=...) if it has them, otherwise the defaults.

@@ -28,6 +28,7 @@ import yfinance as yf
 import lab
 import ml_lab
 import regime_model as rm
+import site_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRA = ["^VIX", "^VIX3M", "^IRX", "SPY", "QQQ"]
@@ -169,14 +170,20 @@ def live_prices(tickers):
 
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Downloading your stocks' price history...")
 def load_history(tickers):
-    """Adjusted closes since 2005 for your stocks plus the VIX, VIX3M, T-bill, SPY and QQQ."""
-    data = yf.download(list(tickers) + EXTRA, start="2005-01-01", auto_adjust=False,
-                       progress=False)
-    adj = _field(data, "Adj Close", list(tickers) + EXTRA)
-    close = _field(data, "Close", list(tickers) + EXTRA)
+    """Adjusted closes since 2005 for your stocks plus the VIX, VIX3M, T-bill, SPY and QQQ.
+    Tickers in the saved prices (price_cache.py) come from there; only the rest from Yahoo."""
+    want = list(dict.fromkeys(list(tickers) + EXTRA))
+    part, miss = site_cache.split(want, "2005-01-01")
+    if not miss:
+        return part.dropna(how="all")
+    data = yf.download(miss, start="2005-01-01", auto_adjust=False, progress=False)
+    adj = _field(data, "Adj Close", miss)
+    close = _field(data, "Close", miss)
     for t in ("^VIX", "^VIX3M", "^IRX"):
         if t in close:
             adj[t] = close[t]
+    if part is not None:
+        adj = part.join(adj, how="outer")
     return adj.dropna(how="all")
 
 

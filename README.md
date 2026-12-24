@@ -13,8 +13,8 @@ This project estimates which economic regime the market is pricing in, from the 
 
 1. **Open the link.** Go to **https://jose-regime-model.streamlit.app** in any browser, on a computer or a phone. You don't need an account.
 2. **Wake it up if it's asleep.** Free Streamlit apps go to sleep after 12 hours with no visitors. If you see *"This app has gone to sleep due to inactivity"*, click **"Yes, get this app back up!"** and wait about a minute while it starts. Anyone can do this, not just the owner.
-3. **Wait for the prices to download.** On first load the app downloads fresh prices from Yahoo Finance, which can take 20–30 seconds. You'll see a spinner that says *"Downloading prices from Yahoo Finance..."*.
-4. **Read the current regime.** The top row shows the **Current regime** and each regime's score from 0 to 1. A score is the share of that regime's stocks voting buy, averaged over 19 days. The small green or red number shows how much it changed over the past week.
+3. **Start on Start here.** The first tab shows today's regime, what the model does, what the testing found (including what didn't work) and the live paper-trading record. The site reads prices the daily job saved after the last market close, so it opens in a few seconds. If that file is missing or out of date, it downloads from Yahoo Finance instead, which takes 20–30 seconds.
+4. **Read the current regime.** Click **Regime model**. The top row shows the **Current regime** and each regime's score from 0 to 1. A score is the share of that regime's stocks voting buy, averaged over 19 days. The small green or red number shows how much it changed over the past week.
 5. **Explore the main chart.**
    - Hover over any date to see all four regime scores and the outside asset's price.
    - Drag the slider under the chart, or click and drag on the chart, to zoom into a period such as the COVID crash in 2020. Double-click to zoom back out.
@@ -37,11 +37,11 @@ This project estimates which economic regime the market is pricing in, from the 
 13. **Look at the economy.** Click **Macro** to compare the economy's quad with your stock vote, build your own GDP from FRED series, and see the class 137A Monte Carlo forecast of the next 3 years of quads (details below).
 14. **Add your own tickers.** Click **Add tickers**, type one or more symbols, and click **Rank tickers**. The site ranks each one the same way the getETF macro does and puts it in the bucket where it ranks first (details below).
 15. **Backtest it.** Click **Backtest** to see whether the model picks the right quad and whether trading on it would have beaten just holding (details below).
-16. **Explore the Lab.** Click **Lab** for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, a machine-learning version, and the nightly ML model trained on every signal (details below).
-17. **Check the options levels.** Click **Options** for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
+16. **Explore the Lab.** Click **Backtest**, then **Lab**, for options expiration dates, dealer gamma, a quad from real GDP and CPI data, an optimizer that tests 120+ improved versions of the model, a machine-learning version, and the nightly ML model trained on every signal (details below).
+17. **Check the options levels.** Click **Warning signals**, then **Options levels**, for dealer gamma by strike, the gamma flip, call and put walls, a 3D gamma surface, volatility smile and surface, VIX gamma, volume-profile levels and this morning's pre-market plan (details below).
 18. **Follow the paper trades.** Click **Tracker** to see how four locked portfolios have done since Nov 30, 2026, what they hold now, and today's readings (details below).
 
-Only the tab you're on runs, so the site responds quickly, and the address bar remembers the tab (for example `https://jose-regime-model.streamlit.app/?tab=Options`), so you can bookmark any tab.
+Only the tab you're on runs, so the site responds quickly, and the address bar remembers the tab (for example `https://jose-regime-model.streamlit.app/?tab=Backtest&bt=Lab`), so you can bookmark any tab. Old links to `?tab=Lab` and `?tab=Options` still open those pages.
 
 ---
 
@@ -102,7 +102,7 @@ Each one shows total return, return per year, volatility, Sharpe ratio (return a
 
 ---
 
-## Lab tab
+## Lab (inside the Backtest tab)
 
 Research aimed at making the model better. The code is in `lab.py`.
 
@@ -145,7 +145,7 @@ What came out (Dec 2026 run, 2015 onward):
 
 Rotating between buckets with either model did worse than holding all 4, and timing with return forecasts didn't help; what held up was sizing by forecast volatility. The inputs that helped most were market trend (QQQ and the buckets' own recent returns and distance from their highs), VIX term structure and the credit and growth ratios. Your 20-stock regime vote, bucket momentum, the OECD quad, options expiration and the Cboe strategy indexes added nothing. The crash gauge (logistic regression on VIX, VIX/VIX3M, credit, QQQ's distance from its high, QQQ volatility, the correlation composite and VVIX) scores 0.61 (0.5 = coin flip), about the same as VIX alone; the boosted trees on every input scored 0.55. The setup was chosen after seeing these years, so `ml_live.csv`, which records what the model says each night, is the clean test from here on.
 
-## Options tab
+## Options levels (inside the Warning signals tab)
 
 Built from **free Yahoo Finance option chains** (every expiration in the next 45 days). Pick SPY, QQQ, the S&P 500 index (^SPX), the Nasdaq 100 (^NDX), IWM, VIX, or type any ticker with listed options, and choose which expirations to count (all, the nearest only, this week, this month).
 
@@ -180,7 +180,7 @@ Limits: Yahoo quotes can be delayed, open interest updates once a day, and there
 
 Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after each signal and pay 5 basis points; cash earns the T-bill rate. The tab shows the growth of $10,000, each portfolio's return and worst drop, what each one holds now, and the latest readings (regime, dealer gamma, VIX vs VIX3M, GDP/CPI quad and upcoming expirations).
 
-**The pre-market plan.** Every weekday at 13:15 UTC (8:15 am New York time in winter, 9:15 in summer), the job downloads the option chains for SPY, QQQ, SPX and VIX, works out the levels above, saves them to `levels_history.csv` and `gex_history.csv`, shows them at the top of the Options tab, and posts them as a comment on the **Daily pre-market plan** issue, so GitHub emails them to you. To run it now: **Actions → Daily update → Run workflow**, then pick **plan**.
+**The pre-market plan.** Every weekday at 13:15 UTC (8:15 am New York time in winter, 9:15 in summer), the job downloads the option chains for SPY, QQQ, SPX and VIX, works out the levels above, saves them to `levels_history.csv` and `gex_history.csv`, shows them at the top of Options levels, and posts them as a comment on the **Daily pre-market plan** issue, so GitHub emails them to you. To run it now: **Actions → Daily update → Run workflow**, then pick **plan**.
 
 **The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions first runs `data_sources.py`, which saves the latest Cboe indexes (`cboe_data.csv`), OECD leading indicators (`oecd_data.csv`) and FRED series (`fred_extra.csv`; FRED rarely answers GitHub's servers, so jobs and CPI then come from the BLS and the other series keep their saved copy). Then it runs `daily.py` (set up in `.github/workflows/daily.yml`), which refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow** (pick **data** to only refresh the Cboe, OECD and FRED files).
 
@@ -245,7 +245,7 @@ The site measures the direction itself each time, so the labels update if the re
 ## Macro tab
 
 1. **Top-down vs bottom-up.** The economy's quad next to your 20-stock vote, from either the class 137A method (OECD GDP+ and CPI, monthly, each month counted from the middle of the next month) or the Lab's real GDP and CPI. It shows today's two quads, the share of days they agree, a table of how often each pair happened, and what the asset you pick did over the next 20 days when both said growth, both said slowdown, or they disagreed.
-2. **Build your own GDP.** Dr. N's "fake GDP": building permits (PERMIT), payrolls (PAYEMS), manufacturers' new orders (AMTMNO), Case-Shiller home prices (CSUSHPISA) and the olive oil price (POLVOILUSDM). Each one becomes an index starting at 1 that moves by its own monthly % change, and the mix is their average. Add any other FRED ID. The tab compares the mix's growth with real GDP's and can feed it into the forecast.
+2. **Build your own GDP.** A mix of monthly FRED series: building permits (PERMIT), payrolls (PAYEMS), manufacturers' new orders (AMTMNO), Case-Shiller home prices (CSUSHPISA) and the olive oil price (POLVOILUSDM). Each one becomes an index starting at 1 that moves by its own monthly % change, and the mix is their average. Add any other FRED ID. The tab compares the mix's growth with real GDP's and can feed it into the forecast.
 3. **Quad forecast (Monte Carlo).** The method from `guardian_joseQUADS_USA.xlsx`:
    - GDP+ = average of the OECD's CLI, BCI and CCI; CPI = inflation over the past 12 months (FRED CPIAUCSL).
    - A month's quad: growth and inflation up or down from the month before.
@@ -305,6 +305,8 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | File | What it is |
 |---|---|
 | `streamlit_app.py` | The website. Streamlit runs this file. |
+| `start_tab.py` | The Start here tab: today's regime, what the testing found and the live record. |
+| `price_cache.py` / `site_cache.py` / `build_cache.py` | Saved prices so the site loads fast: the daily job builds one file of prices since 2005 and uploads it to the repo's `data-cache` release; the site reads it and falls back to Yahoo if it's missing or old. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
 | `cboe.py` / `cboe_tab.py` | Cboe options signals: the class Tactical flows, the correlation composite, the early warning, and their part of the Warning signals tab. |
@@ -314,9 +316,9 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `data_sources.py` | Downloads the Cboe, OECD and FRED data into `cboe_data.csv`, `oecd_data.csv` and `fred_extra.csv` (run by the daily job). |
 | `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |
 | `options_lab.py` | Options math: option chains, implied volatility, dealer gamma, flip and walls, surfaces, volume profile and the plan text. |
-| `options_tab.py` | The Options tab of the website. |
+| `options_tab.py` | Options levels, inside the Warning signals tab. |
 | `levels_history.csv` / `gex_history.csv` | Each morning's levels and gamma by strike (written by the daily job). |
-| `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening. |
+| `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening and save the prices the site reads. |
 | `tracker.csv` | Growth of $10,000 for each paper portfolio since Nov 30, 2026 (written by the daily job). |
 | `status.json` | The latest readings and holdings (written by the daily job). |
 | `regime_model.py` | The same model as a script for Colab or your computer. It saves a CSV and charts and prints the lag test. |

@@ -34,6 +34,9 @@ import macro_tab
 import ml_tab
 import options_tab
 import portfolio_tab
+import price_cache
+import site_cache
+import start_tab
 
 
 def reload_changed_modules():
@@ -42,7 +45,8 @@ def reload_changed_modules():
     import importlib
     import sys
     for name in ("lab", "regime_model", "data_sources", "cboe", "cboe_tab", "macro_lab",
-                 "macro_tab", "ml_lab", "ml_tab", "options_lab", "options_tab", "portfolio_tab"):
+                 "macro_tab", "ml_lab", "ml_tab", "options_lab", "options_tab", "price_cache",
+                 "site_cache", "portfolio_tab", "start_tab"):
         mod = sys.modules.get(name)
         try:
             with open(mod.__file__, "rb") as f:
@@ -118,7 +122,12 @@ SIGNALS = {
 # ----------------------------------------------------------------------------------
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Downloading prices from Yahoo Finance...")
 def load_prices(tickers, start):
-    """Adj Close for every ticker, plus the VIX close. Cached for 6 hours."""
+    """Adj Close for every ticker, plus the VIX close. Cached for 6 hours. Uses the saved
+    prices (price_cache.py) when they have every ticker, otherwise Yahoo."""
+    part, miss = site_cache.split(list(tickers) + ["^VIX"], start)
+    if not miss:
+        adj = part.drop(columns="^VIX").dropna(how="all")
+        return adj, part["^VIX"].reindex(adj.index).ffill()
     data = yf.download(list(tickers) + ["^VIX"], start=start, auto_adjust=False, progress=False)
     adj = data["Adj Close"].drop(columns="^VIX", errors="ignore")
     vix = data["Close"]["^VIX"]
@@ -131,6 +140,9 @@ def load_prices(tickers, start):
 def load_asset(ticker, start):
     """Adj Close for one comparison ticker: any Yahoo symbol, such as a stock, an ETF,
     an index (^GSPC) or crypto (BTC-USD). Empty if Yahoo has nothing for it."""
+    part, miss = site_cache.split([ticker], start)
+    if not miss:
+        return part[ticker].dropna().rename(ticker)
     for symbol in dict.fromkeys([ticker, ticker.replace(".", "-")]):   # BRK.B -> BRK-B
         data = yf.download(symbol, start=start, auto_adjust=False, progress=False)
         if data is None or data.empty:
@@ -146,6 +158,9 @@ def load_asset(ticker, start):
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Downloading warning-signal data...")
 def load_signal_prices(tickers, start):
     """Closing prices for the warning-signal tickers. Cached for 6 hours."""
+    part, miss = site_cache.split(tickers, start)
+    if not miss:
+        return part.dropna(how="all")
     data = yf.download(list(tickers), start=start, auto_adjust=False, progress=False)
     return data["Adj Close"].dropna(how="all")
 
@@ -422,6 +437,9 @@ def load_macro_inputs():
 
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Downloading prices since 2005 for the Lab...")
 def load_lab_prices(tickers):
+    part, miss = site_cache.split(list(tickers) + price_cache.VOL_TICKERS, price_cache.START)
+    if not miss:
+        return part
     data = yf.download(list(tickers) + ["^VIX", "^VIX3M", "^IRX", "^VIX9D", "^VVIX", "^SKEW"],
                        start="2005-01-01",
                        auto_adjust=False, progress=False)
@@ -622,6 +640,17 @@ def reset_buckets():
 # Page
 # ----------------------------------------------------------------------------------
 st.set_page_config(page_title="Bottoms-Up Regime Segmentation", layout="wide")
+st.markdown("""<style>
+@media (max-width: 640px) {
+  .block-container, [data-testid="stMainBlockContainer"] {
+    padding-left: 0.75rem !important; padding-right: 0.75rem !important;
+    padding-top: 2.75rem !important; }
+  h1 { font-size: 1.55rem !important; }
+  h2 { font-size: 1.3rem !important; }
+  h3 { font-size: 1.12rem !important; }
+  [data-testid="stMetricValue"] { font-size: 1.5rem !important; }
+}
+</style>""", unsafe_allow_html=True)
 st.title("Bottoms-Up Regime Segmentation")
 
 # Buckets come from the page link (?q1=...&q2=...) if it has them, otherwise the defaults.
@@ -693,7 +722,9 @@ prices = prices_all[stocks].dropna(how="all")
 outside = pd.DataFrame({t: outside_data[t] for t in outside_assets}, index=prices.index)
 votes, raw, score, winner_num = build_regimes(prices, vix.reindex(prices.index), buckets, smooth_days)
 last = winner_num.last_valid_index()
-st.caption(f"Data through {last.date()} · Yahoo Finance · refreshes every 6 hours")
+st.caption(f"Data through {last.date()} · Yahoo Finance · " +
+           ("saved after each market close" if site_cache.saved_prices() is not None
+            else "refreshes every 6 hours"))
 if st.session_state.get("compare_error"):
     st.warning(f"No data from Yahoo for {st.session_state.pop('compare_error')}. "
                "Check the spelling (indexes start with ^, like ^GSPC; crypto looks like BTC-USD).")
@@ -716,12 +747,45 @@ def compare_box(label, key):
     st.caption(f"[Open {t} on Yahoo Finance ↗]({yahoo_url(t)})")
     return t, px
 
-# Lazy tabs: only the open tab runs, and the URL remembers it (?tab=Lab)
-(tab_model, tab_pf, tab_signals, tab_macro, tab_add, tab_bt, tab_lab, tab_opt,
- tab_track) = st.tabs(
-    ["Regime model", "My portfolio", "Warning signals", "Macro", "Add tickers", "Backtest",
-     "Lab", "Options", "Tracker"],
-    key="tab", bind="query-params")
+# Lazy tabs: only the open tab runs, and the URL remembers it (?tab=Backtest&bt=Lab).
+# Old links to the Lab and Options tabs still work: they open those sub-tabs.
+OLD_TABS = {"Lab": ("Backtest", "bt", "Lab"), "Options": ("Warning signals", "ws", "Options levels")}
+old_tab = OLD_TABS.get(st.query_params.get("tab"))
+(tab_start, tab_model, tab_pf, tab_signals, tab_macro, tab_add, tab_bt, tab_track) = st.tabs(
+    ["Start here", "Regime model", "My portfolio", "Warning signals", "Macro", "Add tickers",
+     "Backtest", "Tracker"],
+    key="tab", bind="query-params", default=old_tab[0] if old_tab else None)
+with tab_bt:
+    if tab_bt.open:
+        sub_bt, sub_lab = st.tabs(["Backtest", "Lab"], key="bt", bind="query-params",
+                                  default=old_tab[2] if old_tab and old_tab[1] == "bt" else None)
+    else:
+        sub_bt = sub_lab = None
+with tab_signals:
+    if tab_signals.open:
+        sub_sig, sub_opt = st.tabs(["Signals", "Options levels"], key="ws", bind="query-params",
+                                   default=old_tab[2] if old_tab and old_tab[1] == "ws" else None)
+    else:
+        sub_sig = sub_opt = None
+NO_TAB = st.container()      # stand-in for a sub-tab that isn't shown this run
+
+
+def sub_open(t):
+    return t is not None and t.open
+
+
+# ==================================================================================
+# Start here: today's regime, what the model does, what testing found, live record
+# ==================================================================================
+with tab_start:
+    if tab_start.open:
+        qqq_px = outside["QQQ"] if "QQQ" in outside else \
+            load_asset("QQQ", str(start)).reindex(prices.index)
+        risk_on = winner_num.isin([1, 2]).astype(float).where(winner_num.notna())
+        lag_best, lag_txt = (lag_verdict(lead_lag(risk_on, qqq_px)) if qqq_px.notna().any()
+                             else (0, "Not available"))
+        start_tab.render(winner_num, score, REGIMES, COLORS, smooth_days,
+                         -lag_best if lag_best < -2 else None, lag_txt)
 
 # ==================================================================================
 # Tab 1: the regime model
@@ -885,8 +949,8 @@ with tab_add:
 # ==================================================================================
 # Tab 4: backtest (written before tab 2's code so tab 2 can stop early safely)
 # ==================================================================================
-with tab_bt:
-    if tab_bt.open:
+with sub_bt or NO_TAB:
+    if sub_open(sub_bt):
         st.markdown(
             "Does the model actually work? This tab checks (1) whether it picks the same quad as the "
             "ETF_Bucketing quad calendar, and (2) whether trading on it would have beaten just "
@@ -1132,8 +1196,8 @@ with tab_bt:
 # ==================================================================================
 # Tab 5: Lab (written before tab 2's code so tab 2 can stop early safely)
 # ==================================================================================
-with tab_lab:
-    if tab_lab.open:
+with sub_lab or NO_TAB:
+    if sub_open(sub_lab):
         st.markdown(
             "Extra research to make the model better: options **expiration dates**, dealer "
             "**gamma**, a **GDP/CPI quad** from real economic data, and an **optimizer** that "
@@ -1443,8 +1507,8 @@ with tab_lab:
 # ==================================================================================
 # Options: dealer gamma, levels, volatility (options_tab.py; runs as its own fragment)
 # ==================================================================================
-with tab_opt:
-    if tab_opt.open:
+with sub_opt or NO_TAB:
+    if sub_open(sub_opt):
         options_tab.render(yahoo_url)
 
 # ==================================================================================
@@ -1540,8 +1604,8 @@ with tab_macro:
 # ==================================================================================
 # Tab 2: warning signals
 # ==================================================================================
-with tab_signals:
-    if tab_signals.open:
+with sub_sig or NO_TAB:
+    if sub_open(sub_sig):
         st.markdown(
             "Indicators that are often said to move **before** stocks do. Each one is turned into "
             "a simple risk-off warning (1) or all-clear (0), tested for whether it leads or lags the "

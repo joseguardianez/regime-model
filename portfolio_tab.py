@@ -398,9 +398,6 @@ def render(regime, regimes, colors, rank_fn, yahoo_url, yahoo_column, warnings_f
         st.query_params["pf"] = canon
     elif not canon and "pf" in st.query_params:
         del st.query_params["pf"]
-    st.caption("Your holdings are kept only in this page's link (the `pf=` part), nowhere on "
-               "the server or in the GitHub repo. Bookmark the link to keep them; share the "
-               "plain site address if you don't want anyone to see them.")
     if bad:
         st.warning("Couldn't read: " + " · ".join(f"`{b}`" for b in bad[:8]))
     if df.empty:

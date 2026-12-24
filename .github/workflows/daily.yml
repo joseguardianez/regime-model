@@ -68,6 +68,20 @@ jobs:
         timeout-minutes: 45
         run: python ml_lab.py ${{ inputs.mode == 'research' && '--dump' || '' }}
 
+      - name: Save prices for the website so it loads fast
+        if: ${{ !cancelled() && env.PLAN != 'yes' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python build_cache.py /tmp/prices.csv.gz
+          gh release view data-cache --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create data-cache --repo "$GITHUB_REPOSITORY" --prerelease \
+              --title "Data cache" \
+              --notes "Prices the daily job saves after each market close so the website loads fast. Replaced every evening."
+          gh release upload data-cache /tmp/prices.csv.gz --clobber --repo "$GITHUB_REPOSITORY"
+
       - name: Save the results to the repo
         if: ${{ !cancelled() }}
         run: |

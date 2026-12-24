@@ -5,7 +5,7 @@
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://jose-regime-model.streamlit.app)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/joseguardianez/regime-model/blob/main/colab_quickstart.ipynb)
 
-This project estimates which economic regime the market is pricing in, from the bottom up. Twenty stocks vote every trading day, five for each regime: Disinflation, Reflation, Stagflation and Deflation. Whichever regime has the most stocks giving buy signals is the regime the market is currently rewarding. The model started as a Google Sheets project for a Fall 2026 class (Mid-Term 3: Bottoms-Up Regime Segmentation). It was then rebuilt in Python and published as an interactive website that updates itself with new market data.
+This project estimates which economic regime the market is pricing in, from the bottom up. Twenty stocks vote every trading day, five for each regime: Disinflation, Reflation, Stagflation and Deflation. Whichever regime has the most stocks giving buy signals is the regime the market is currently rewarding. The model started as a Google Sheets project for SJSUs ECON 139 Fall 2026 class (Mid-Term 3: Bottoms-Up Regime Segmentation). It was then rebuilt in Python and published as an interactive website that updates itself with new market data.
 
 ---
 

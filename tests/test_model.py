@@ -24,8 +24,9 @@ def test_website_defaults_match_the_daily_job():
 
 
 def test_website_and_daily_job_call_the_same_regimes(market):
-    """The site (app_calc) and the nightly job (regime_model) are separate code: they must
-    give the same regime every day, or the site and the saved calls would disagree."""
+    """The site passes one VIX series and its own buckets; the nightly job passes a VIX
+    column per stock. Both must give the same regime every day, or the site and the saved
+    calls would disagree."""
     prices, vix = market
     _, _, score_job, winner_job = rm.build_regimes(prices, pd.DataFrame({t: vix for t in prices}))
     _, _, score_site, winner_site = app_calc.build_regimes(prices, vix, rm.BUCKETS,
@@ -46,6 +47,23 @@ def test_regimes_are_one_to_four_and_scores_are_shares(market):
     assert winner.loc[winner.first_valid_index():].notna().all()
 
 
+def test_a_stock_is_blank_before_it_traded():
+    """A stock that started trading after the start date has no vote before its first price
+    or during its warm-up after it, so its group's average counts only the stocks that had
+    prices (it used to count it as SELL in the nightly machine-learning job)."""
+    tickers = [t for names in rm.BUCKETS.values() for t in names]
+    prices = pd.DataFrame({t: fake_series(t) for t in tickers}).iloc[-600:]
+    prices.iloc[:200, prices.columns.get_loc("TSLA")] = np.nan       # TSLA "lists" on day 200
+    vix = fake_series("^VIX").reindex(prices.index)
+    vote = rm.stock_vote(prices["TSLA"], vix)
+    assert vote.iloc[:200 + rm.WARMUP_DAYS].isna().all()
+    assert vote.iloc[200 + rm.WARMUP_DAYS:].notna().all()
+    votes, raw, _, _ = rm.build_regimes(prices, vix)
+    others = [t for t in rm.BUCKETS["Disinflation"] if t != "TSLA"]
+    early = prices.index[100]
+    assert raw.loc[early, "Disinflation"] == pytest.approx(votes.loc[early, others].mean())
+
+
 def test_ties_go_to_the_first_regime():
     """Same rule as the spreadsheet's IF chain: on a tie the earlier quad wins."""
     flat = pd.DataFrame(100.0, index=pd.bdate_range("2024-01-01", periods=80),
@@ -57,10 +75,10 @@ def test_ties_go_to_the_first_regime():
 
 def test_rsi_stays_between_0_and_100():
     close = fake_series("RSI")
-    r = app_calc.rsi(close, 14).dropna()
+    r = rm.rsi(close, 14).dropna()
     assert len(r) and r.between(0, 100).all()
     rising = pd.Series(np.arange(1.0, 101.0))
-    assert app_calc.rsi(rising, 14).dropna().iloc[-1] == pytest.approx(100)
+    assert rm.rsi(rising, 14).dropna().iloc[-1] == pytest.approx(100)
 
 
 def test_lag_verdict_wording():

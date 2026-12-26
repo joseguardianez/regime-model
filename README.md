@@ -4,6 +4,7 @@
 
 [![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://jose-regime-model.streamlit.app)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/joseguardianez/regime-model/blob/main/colab_quickstart.ipynb)
+[![Tests](https://github.com/joseguardianez/regime-model/actions/workflows/tests.yml/badge.svg)](https://github.com/joseguardianez/regime-model/actions/workflows/tests.yml)
 
 This project estimates which economic regime the market is pricing in, from the bottom up. Twenty stocks vote every trading day, five for each regime: Disinflation, Reflation, Stagflation and Deflation. Whichever regime has the most stocks giving buy signals is the regime the market is currently rewarding. The model started as a Google Sheets project for SJSUs ECON 139 Fall 2026 class (Mid-Term 3: Bottoms-Up Regime Segmentation). It was then rebuilt in Python and published as an interactive website that updates itself with new market data.
 
@@ -304,7 +305,12 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 
 | File | What it is |
 |---|---|
-| `streamlit_app.py` | The website. Streamlit runs this file. |
+| `streamlit_app.py` | The website. Streamlit runs this file: it builds the sidebar, loads the prices and regimes every tab shares, and calls each tab's file. |
+| `app_settings.py` | Default settings: the four buckets of stocks, colors, indicator windows and the warning signals. |
+| `app_calc.py` | The math: stock votes and regimes, warning signals and their lead/lag test, backtest helpers. No Streamlit, so the tests can check it directly. |
+| `app_data.py` | Loading prices (saved file first, then Yahoo), the Lab's inputs and runs, and the ticker ranking, cached so the site stays fast. |
+| `app_ui.py` | Small page pieces: number formats, Yahoo Finance links, reading typed tickers, the bucket buttons, tables that keep their first column in view. |
+| `model_tab.py` / `signals_tab.py` / `add_tab.py` / `backtest_tab.py` / `lab_tab.py` / `tracker_tab.py` | The Regime model, Signals, Add tickers, Backtest, Lab and Tracker tabs. |
 | `start_tab.py` | The Start here tab: today's regime, what the testing found, the live record and the log of regime changes. |
 | `price_cache.py` / `site_cache.py` / `build_cache.py` | Saved prices so the site loads fast: the daily job builds one file of prices since 2005 and uploads it to the repo's `data-cache` release; the site reads it and falls back to Yahoo if it's missing or old. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
@@ -319,6 +325,8 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `options_tab.py` | Options levels, inside the Warning signals tab. |
 | `levels_history.csv` / `gex_history.csv` | Each morning's levels and gamma by strike (written by the daily job). |
 | `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening and save the prices the site reads. |
+| `tests/` | Automatic tests (see below). |
+| `.github/workflows/tests.yml` | Runs the tests on GitHub every time the code changes; the Tests badge at the top shows the result. |
 | `tracker.csv` | Growth of $10,000 for each paper portfolio since Nov 30, 2026 (written by the daily job). |
 | `status.json` | The latest readings and holdings (written by the daily job). |
 | `regime_log.csv` | The regime the daily job called after each close since Dec 11, 2026, with each group's buy votes and when it was saved. A day already in the file is never rewritten. |
@@ -335,14 +343,25 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 pip install -r requirements.txt openpyxl matplotlib
 streamlit run streamlit_app.py      # the website, at http://localhost:8501
 python regime_model.py              # the script version; results go to ./output
+pip install pytest && pytest        # the tests, about 15 seconds
 ```
 To use the prices from the original spreadsheet instead of Yahoo:
 ```bash
 python regime_model.py --source excel --file "your_workbook.xlsx"
 ```
 
+## Tests
+The `tests/` folder checks the code every time it changes, with no internet: Yahoo Finance is replaced by made-up prices that are the same every run. It checks that:
+- the website and the daily job call the same regime on every day (they're separate code, so this catches one changing without the other),
+- ties go to the first regime like the spreadsheet, trades happen a day after the signal (no peeking), and the lead/lag test finds a delay it was given,
+- holdings typed into My portfolio survive the trip through the page link,
+- the regime log never rewrites a saved day, and the saved-price file is judged fresh or stale on the right days,
+- every tab and sub-tab opens without errors and shows its sections, and the sidebar and Add tickers buttons work.
+
+GitHub runs them on every change to the code (`.github/workflows/tests.yml`); the Tests badge at the top turns red if one fails.
+
 ## Updating the website
-1. Open `streamlit_app.py` on GitHub and click the **pencil** icon.
+1. Open `app_settings.py` on GitHub and click the **pencil** icon.
 2. Make your change, for example the tickers in `DEFAULT_BUCKETS` near the top.
 3. Click **Commit changes**. The website updates within a few seconds. If it doesn't, open the app, click **Manage app → Reboot app**.
 

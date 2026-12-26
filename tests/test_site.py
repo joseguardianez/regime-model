@@ -2,6 +2,7 @@
 draws without errors and shows its main sections. Uses Streamlit's own test runner."""
 import os
 
+import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -66,3 +67,22 @@ def test_add_tickers_ranks_and_adds(offline):
     assert len(at.dataframe) >= 2                      # the ranking table and current buckets
     [b for b in at.button if b.label.startswith("Add ")][0].click().run()
     assert not at.exception
+
+
+def test_regime_shading_one_shape_per_stretch():
+    """The regime bands behind charts: one shaded band per stretch of the same regime, in
+    that regime's color, added all at once."""
+    from plotly.subplots import make_subplots
+
+    import cboe_tab
+    from app_settings import COLORS, REGIMES
+    days = pd.bdate_range("2024-01-01", periods=7)
+    winner = pd.Series([1, 1, 2, 2, 2, 1, 4], index=days, dtype=float)
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    cboe_tab.shade_regimes(fig, winner, COLORS, REGIMES)
+    shapes = fig.layout.shapes
+    assert [s.fillcolor for s in shapes] == [COLORS[r] for r in
+                                             ("Disinflation", "Reflation", "Disinflation",
+                                              "Deflation")]
+    assert [pd.Timestamp(s.x0) for s in shapes] == [days[0], days[2], days[5], days[6]]
+    assert all(s.layer == "below" and s.opacity == 0.13 for s in shapes)

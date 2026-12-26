@@ -13,7 +13,7 @@ This project estimates which economic regime the market is pricing in, from the 
 
 1. **Open the link.** Go to **https://jose-regime-model.streamlit.app** in any browser, on a computer or a phone. You don't need an account.
 2. **Wake it up if it's asleep.** Free Streamlit apps go to sleep after 12 hours with no visitors. If you see *"This app has gone to sleep due to inactivity"*, click **"Yes, get this app back up!"** and wait about a minute while it starts. Anyone can do this, not just the owner.
-3. **Start on Start here.** The first tab shows today's regime, what the model does, what the testing found (including what didn't work) and the live paper-trading record. The site reads prices the daily job saved after the last market close, so it opens in a few seconds. If that file is missing or out of date, it downloads from Yahoo Finance instead, which takes 20–30 seconds.
+3. **Start on Start here.** The first tab shows today's regime, what the model does, what the testing found (including what didn't work), the live paper-trading record and every regime change since the daily job started saving its call. The site reads prices the daily job saved after the last market close, so it opens in a few seconds. If that file is missing or out of date, it downloads from Yahoo Finance instead, which takes 20–30 seconds.
 4. **Read the current regime.** Click **Regime model**. The top row shows the **Current regime** and each regime's score from 0 to 1. A score is the share of that regime's stocks voting buy, averaged over 19 days. The small green or red number shows how much it changed over the past week.
 5. **Explore the main chart.**
    - Hover over any date to see all four regime scores and the outside asset's price.
@@ -182,7 +182,7 @@ Buy & hold QQQ and SPY are tracked next to them. Trades happen the day after eac
 
 **The pre-market plan.** Every weekday at 13:15 UTC (8:15 am New York time in winter, 9:15 in summer), the job downloads the option chains for SPY, QQQ, SPX and VIX, works out the levels above, saves them to `levels_history.csv` and `gex_history.csv`, shows them at the top of Options levels, and posts them as a comment on the **Daily pre-market plan** issue, so GitHub emails them to you. To run it now: **Actions → Daily update → Run workflow**, then pick **plan**.
 
-**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions first runs `data_sources.py`, which saves the latest Cboe indexes (`cboe_data.csv`), OECD leading indicators (`oecd_data.csv`) and FRED series (`fred_extra.csv`; FRED rarely answers GitHub's servers, so jobs and CPI then come from the BLS and the other series keep their saved copy). Then it runs `daily.py` (set up in `.github/workflows/daily.yml`), which refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow** (pick **data** to only refresh the Cboe, OECD and FRED files).
+**The daily job.** Every weekday at 22:30 UTC (5:30 pm New York time in winter, 6:30 pm in summer), GitHub Actions first runs `data_sources.py`, which saves the latest Cboe indexes (`cboe_data.csv`), OECD leading indicators (`oecd_data.csv`) and FRED series (`fred_extra.csv`; FRED rarely answers GitHub's servers, so jobs and CPI then come from the BLS and the other series keep their saved copy). Then it runs `daily.py` (set up in `.github/workflows/daily.yml`), which refreshes `macro_data.csv` (from FRED, or straight from the BEA and BLS when FRED doesn't answer, which often happens from cloud servers), updates `tracker.csv` and `status.json`, adds the day's call to `regime_log.csv`, and saves them to this repo, which updates the website. To run it right away, open the repo's **Actions** tab, click **Daily update**, then **Run workflow** (pick **data** to only refresh the Cboe, OECD and FRED files).
 
 **Alerts.** The job opens a GitHub issue labeled `alert` when:
 - the Regime Winner flips;
@@ -305,7 +305,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | File | What it is |
 |---|---|
 | `streamlit_app.py` | The website. Streamlit runs this file. |
-| `start_tab.py` | The Start here tab: today's regime, what the testing found and the live record. |
+| `start_tab.py` | The Start here tab: today's regime, what the testing found, the live record and the log of regime changes. |
 | `price_cache.py` / `site_cache.py` / `build_cache.py` | Saved prices so the site loads fast: the daily job builds one file of prices since 2005 and uploads it to the repo's `data-cache` release; the site reads it and falls back to Yahoo if it's missing or old. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
 | `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
@@ -321,6 +321,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `.github/workflows/daily.yml` | Tells GitHub Actions to run `daily.py` every weekday evening and save the prices the site reads. |
 | `tracker.csv` | Growth of $10,000 for each paper portfolio since Nov 30, 2026 (written by the daily job). |
 | `status.json` | The latest readings and holdings (written by the daily job). |
+| `regime_log.csv` | The regime the daily job called after each close since Dec 11, 2026, with each group's buy votes and when it was saved. A day already in the file is never rewritten. |
 | `regime_model.py` | The same model as a script for Colab or your computer. It saves a CSV and charts and prints the lag test. |
 | `colab_quickstart.ipynb` | A Google Colab notebook that downloads `regime_model.py` from this repo and runs it. |
 | `requirements.txt` | Python packages the website installs. |

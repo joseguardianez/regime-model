@@ -808,7 +808,7 @@ with tab_start:
         lag_best, lag_txt = (lag_verdict(lead_lag(risk_on, qqq_px)) if qqq_px.notna().any()
                              else (0, "Not available"))
         start_tab.render(winner_num, score, REGIMES, COLORS, smooth_days,
-                         -lag_best if lag_best < -2 else None, lag_txt)
+                         -lag_best if lag_best < -2 else None, lag_txt, qqq_px=qqq_px)
 
 # ==================================================================================
 # Tab 1: the regime model

@@ -1,6 +1,7 @@
 """
 Start here: one screen with today's regime, what the model does, what the testing found
-(including what didn't work) and the live paper-trading record since the rules were locked.
+(including what didn't work), the live paper-trading record since the rules were locked and
+every regime change the daily job has saved.
 """
 import json
 import os
@@ -10,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = "https://github.com/joseguardianez/regime-model"
 LIVE_COLORS = {"Four buckets, equal weight": "#2a7de1", "Four buckets + gamma cut": "#9467bd",
                "Four buckets + vol target": "#2ca02c", "Lab's optimized pick": "#ff7f0e",
                "Buy & hold QQQ": "#222222", "Buy & hold SPY": "#888888"}
@@ -38,7 +40,88 @@ def regime_since(winner_num):
     return later[0]
 
 
-def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text):
+def load_log():
+    """The calls the daily job saved after each close (regime_log.csv), oldest first."""
+    path = os.path.join(HERE, "regime_log.csv")
+    if not os.path.exists(path):
+        return None
+    log = pd.read_csv(path, parse_dates=["Date"]).dropna(subset=["Regime"])
+    return log.sort_values("Date").reset_index(drop=True) if len(log) else None
+
+
+def call_runs(log):
+    """Stretches of the same saved call: the regime, the day it was first saved and the day it
+    was replaced (None while it's still the call)."""
+    runs = []
+    for day, reg in zip(log["Date"], log["Regime"]):
+        if runs and runs[-1]["regime"] == reg:
+            continue
+        if runs:
+            runs[-1]["replaced"] = day
+        runs.append({"regime": reg, "from": day, "replaced": None})
+    return runs
+
+
+def change_log(qqq_px, page_last, page_regime):
+    st.subheader("Every regime change since going live")
+    log = load_log()
+    if log is None:
+        st.info("The log starts after the first evening update.")
+        return
+    runs = call_runs(log)
+    first, last = log["Date"].iloc[0], log["Date"].iloc[-1]
+    px = qqq_px.dropna() if qqq_px is not None else pd.Series(dtype=float)
+
+    def days(a, b):
+        return int(((px.index > a) & (px.index <= b)).sum())
+
+    def qqq(a, b):
+        if px.empty or px.index[0] > a:
+            return ""
+        return f"{px.loc[:b].iloc[-1] / px.loc[:a].iloc[-1] - 1:+.1%}"
+
+    end = px.index[-1] if len(px) else last
+    now = runs[-1]
+    if len(runs) == 1:
+        st.markdown(f"**No changes yet.** The saved call has been **{now['regime']}** on every "
+                    f"saved day since {first:%b %d, %Y}" +
+                    (f"; QQQ is {qqq(first, end)} since then." if qqq(first, end) else "."))
+    else:
+        n = len(runs) - 1
+        st.markdown(f"The call has changed **{n} time{'s' if n > 1 else ''}** since "
+                    f"{first:%b %d, %Y}. Current call: **{now['regime']}**, first saved for "
+                    f"{now['from']:%b %d}" + (f" (QQQ {qqq(now['from'], end)} since)"
+                                               if end > now["from"] and qqq(now["from"], end)
+                                               else "") + ".")
+        rows = []
+        for old, new in zip(runs[:-1], runs[1:]):
+            lasted = days(old["from"], new["from"])
+            rows.append({"Date": f"{new['from']:%b %d, %Y}",
+                         "Change": f"{old['regime']} → {new['regime']}",
+                         "Old call lasted": ("at least " if old is runs[0] else "")
+                         + f"{lasted} trading day{'s' if lasted != 1 else ''}",
+                         "QQQ while it stood": qqq(old["from"], new["from"])})
+        st.dataframe(pd.DataFrame(rows[::-1]), hide_index=True, width="stretch")
+    if page_last is not None and page_last > last and page_regime != now["regime"]:
+        st.markdown(f"The chart above already shows **{page_regime}** as of {page_last:%b %d}. "
+                    "The log adds that day once the evening job saves it.")
+    gaps = [d for d in px.index if first <= d <= last and d not in set(log["Date"])]
+    st.caption(
+        "Calls the daily job saved after each close, with the default settings, so they can "
+        "differ from the chart if you've moved the sliders. Each save is a dated commit in the "
+        f"repo's public history ([see it]({REPO}/commits/main/status.json)), so anyone can check "
+        "a call was made when it says." +
+        (f" No call was saved for {', '.join(f'{d:%b %d}' for d in gaps)}; a change on a "
+         "missing day shows up on the next saved day." if gaps else ""))
+    with st.expander("Every saved day"):
+        st.dataframe(pd.DataFrame({
+            "Date": log["Date"].dt.strftime("%b %d, %Y"), "Call": log["Regime"],
+            "Buy votes in it": [f"{log.loc[i, r]:.0%}" for i, r in log["Regime"].items()],
+            "Saved (New York time)": log["Saved (New York time)"]})[::-1],
+            hide_index=True, width="stretch")
+
+
+def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text, qqq_px=None):
     last = winner_num.last_valid_index()
     today = regimes[int(winner_num.loc[last]) - 1]
     since = regime_since(winner_num)
@@ -102,6 +185,8 @@ def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text):
                                             for c in nav.columns]})
         st.dataframe(res, hide_index=True, width="stretch")
         st.caption("Rules for each portfolio are in the Tracker tab.")
+
+    change_log(qqq_px, last, today)
 
     st.subheader("Where to look next")
     st.markdown(

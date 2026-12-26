@@ -3,7 +3,8 @@ Daily job. GitHub Actions runs this every weekday evening after the US market cl
 (see .github/workflows/daily.yml). It:
 
 1. Refreshes macro_data.csv (real GDP and CPI) from FRED
-2. Updates the paper-trading tracker (tracker.csv) and today's status (status.json)
+2. Updates the paper-trading tracker (tracker.csv), today's status (status.json) and the
+   regime log (regime_log.csv: one row per day, never rewritten once saved)
 3. Writes alert.md when something worth knowing happened. The workflow turns that file into a
    GitHub issue, which GitHub sends to you by email and to the GitHub phone app.
 
@@ -36,6 +37,7 @@ import regime_model as rm
 HERE = os.path.dirname(os.path.abspath(__file__))
 TRACKER_FILE = os.path.join(HERE, "tracker.csv")
 STATUS_FILE = os.path.join(HERE, "status.json")
+REGIME_LOG = os.path.join(HERE, "regime_log.csv")
 ALERT_FILE = os.path.join(HERE, "alert.md")
 PLAN_FILE = os.path.join(HERE, "plan.md")
 LEVELS_FILE = os.path.join(HERE, "levels_history.csv")
@@ -268,6 +270,20 @@ def build_plan(force=False):
     print("\n".join(md))
 
 
+def log_regime(status):
+    """Add tonight's call to regime_log.csv. A day that's already in the log keeps its first
+    saved call, so the log only records what the model said at the time."""
+    row = {"Date": status["date"], "Regime": status["regime"],
+           **{r: status["scores"][r] for r in rm.REGIMES},
+           "Saved (New York time)": f"{pd.Timestamp.now(tz='America/New_York'):%Y-%m-%d %H:%M}"}
+    log = (pd.read_csv(REGIME_LOG, dtype=str) if os.path.exists(REGIME_LOG)
+           else pd.DataFrame(columns=list(row)))
+    if row["Date"] in set(log["Date"]):
+        return
+    log = pd.concat([log, pd.DataFrame([row])], ignore_index=True).sort_values("Date")
+    log.to_csv(REGIME_LOG, index=False, lineterminator="\n")
+
+
 def main():
     gdp, cpi, macro_source = refresh_macro()
 
@@ -394,6 +410,10 @@ def main():
     with open(STATUS_FILE, "w") as f:
         json.dump(status, f, indent=2)
         f.write("\n")
+    try:
+        log_regime(status)
+    except Exception as err:
+        print(f"Couldn't add today's call to {REGIME_LOG}: {err}")
 
     if os.path.exists(ALERT_FILE):
         os.remove(ALERT_FILE)

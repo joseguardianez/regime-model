@@ -12,6 +12,7 @@ import streamlit as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "https://github.com/joseguardianez/regime-model"
+ORDINAL = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
 LIVE_COLORS = {"Four buckets, equal weight": "#2a7de1", "Four buckets + gamma cut": "#9467bd",
                "Four buckets + vol target": "#2ca02c", "Lab's optimized pick": "#ff7f0e",
                "Buy & hold QQQ": "#222222", "Buy & hold SPY": "#888888"}
@@ -62,7 +63,26 @@ def call_runs(log):
     return runs
 
 
-def change_log(qqq_px, page_last, page_regime):
+def group_returns(group_px, groups, a, b):
+    """Each group's return from the close of day a to the close of day b, with equal money in
+    each of its stocks at a (a stock with no price at a is left out). Best group first."""
+    px = group_px.loc[:b]
+    start, end = px.loc[:a].iloc[-1], px.iloc[-1]
+    return pd.Series({g: (end[list(t)] / start[list(t)] - 1).mean()
+                      for g, t in groups.items()}).sort_values(ascending=False, kind="stable")
+
+
+def grade_call(group_px, groups, regime, a, b):
+    """Was the call right? Right means the called group's stocks did better than the other
+    three groups' from the close the call was first saved (a) to the close it changed (b)."""
+    rets = group_returns(group_px, groups, a, b)
+    place = list(rets.index).index(regime) + 1
+    return {"Right?": "Yes" if place == 1 else "No",
+            "Best group": f"{rets.index[0]} {rets.iloc[0]:+.1%}",
+            "Called group": f"{rets[regime]:+.1%} ({ORDINAL[place]} of {len(rets)})"}
+
+
+def change_log(qqq_px, page_last, page_regime, group_px=None, groups=None):
     st.subheader("Every regime change since going live")
     log = load_log()
     if log is None:
@@ -82,6 +102,7 @@ def change_log(qqq_px, page_last, page_regime):
 
     end = px.index[-1] if len(px) else last
     now = runs[-1]
+    graded = group_px is not None and groups is not None
     if len(runs) == 1:
         st.markdown(f"**No changes yet.** The saved call has been **{now['regime']}** on every "
                     f"saved day since {first:%b %d, %Y}" +
@@ -96,12 +117,26 @@ def change_log(qqq_px, page_last, page_regime):
         rows = []
         for old, new in zip(runs[:-1], runs[1:]):
             lasted = days(old["from"], new["from"])
-            rows.append({"Date": f"{new['from']:%b %d, %Y}",
-                         "Change": f"{old['regime']} → {new['regime']}",
-                         "Old call lasted": ("at least " if old is runs[0] else "")
-                         + f"{lasted} trading day{'s' if lasted != 1 else ''}",
-                         "QQQ while it stood": qqq(old["from"], new["from"])})
+            row = {"Date": f"{new['from']:%b %d, %Y}",
+                   "Change": f"{old['regime']} → {new['regime']}"}
+            if graded:
+                row.update(grade_call(group_px, groups, old["regime"], old["from"], new["from"]))
+            row.update({"Old call lasted": ("at least " if old is runs[0] else "")
+                        + f"{lasted} trading day{'s' if lasted != 1 else ''}",
+                        "QQQ while it stood": qqq(old["from"], new["from"])})
+            rows.append(row)
+        if graded:
+            hits = sum(r["Right?"] == "Yes" for r in rows)
+            st.markdown(f"**Was the call right?** The called group did best in **{hits} of {n}** "
+                        f"finished call{'s' if n > 1 else ''}"
+                        + (" (too few to judge yet)." if n < 10 else "."))
         st.dataframe(pd.DataFrame(rows[::-1]), hide_index=True, width="stretch")
+    if graded and end > now["from"]:
+        so_far = group_returns(group_px, groups, now["from"], end)
+        st.markdown(f"So far in the current call, the best group is **{so_far.index[0]}** "
+                    f"({so_far.iloc[0]:+.1%}); **{now['regime']}** is "
+                    f"{so_far[now['regime']]:+.1%} "
+                    f"({ORDINAL[list(so_far.index).index(now['regime']) + 1]} of 4).")
     if page_last is not None and page_last > last and page_regime != now["regime"]:
         st.markdown(f"The chart above already shows **{page_regime}** as of {page_last:%b %d}. "
                     "The log adds that day once the evening job saves it.")
@@ -111,6 +146,9 @@ def change_log(qqq_px, page_last, page_regime):
         "differ from the chart if you've moved the sliders. Each save is a dated commit in the "
         f"repo's public history ([see it]({REPO}/commits/main/status.json)), so anyone can check "
         "a call was made when it says." +
+        (" Right? means the called group's stocks did better than the other three "
+         "groups' while the call stood, with equal money in each stock, from the close the "
+         "call was first saved to the close it changed." if graded else "") +
         (f" No call was saved for {', '.join(f'{d:%b %d}' for d in gaps)}; a change on a "
          "missing day shows up on the next saved day." if gaps else ""))
     with st.expander("Every saved day"):
@@ -121,7 +159,8 @@ def change_log(qqq_px, page_last, page_regime):
             hide_index=True, width="stretch")
 
 
-def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text, qqq_px=None):
+def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text, qqq_px=None,
+           group_px=None, groups=None):
     last = winner_num.last_valid_index()
     today = regimes[int(winner_num.loc[last]) - 1]
     since = regime_since(winner_num)
@@ -186,7 +225,7 @@ def render(winner_num, score, regimes, colors, smooth_days, lag_days, lag_text, 
         st.dataframe(res, hide_index=True, width="stretch")
         st.caption("Rules for each portfolio are in the Tracker tab.")
 
-    change_log(qqq_px, last, today)
+    change_log(qqq_px, last, today, group_px, groups)
 
     st.subheader("Where to look next")
     st.markdown(

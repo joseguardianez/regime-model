@@ -249,8 +249,12 @@ with tab_start:
         risk_on = winner_num.isin([1, 2]).astype(float).where(winner_num.notna())
         lag_best, lag_txt = (lag_verdict(lead_lag(risk_on, qqq_px)) if qqq_px.notna().any()
                              else (0, "Not available"))
+        # the saved calls use the default buckets, so grade them on those stocks
+        group_px, _ = load_prices(tuple(sorted({t for names in DEFAULT_BUCKETS.values()
+                                                for t in names})), str(DEFAULT_START))
         start_tab.render(winner_num, score, REGIMES, COLORS, smooth_days,
-                         -lag_best if lag_best < -2 else None, lag_txt, qqq_px=qqq_px)
+                         -lag_best if lag_best < -2 else None, lag_txt, qqq_px=qqq_px,
+                         group_px=group_px, groups=DEFAULT_BUCKETS)
 
 # ==================================================================================
 # Regime model: today's votes, the regime chart, the lag test (model_tab.py)

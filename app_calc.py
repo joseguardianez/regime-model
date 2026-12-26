@@ -6,40 +6,14 @@ import pandas as pd
 
 import lab
 from app_settings import REGIMES
-from regime_model import (HV_DAYS, MACD_LONG, MACD_SHORT, RSI_LONG, RSI_SHORT,  # same windows
-                          VRP_AVG_DAYS, macd_rule, rsi)                       # and math as the job
+import regime_model as rm
 
 
 # ----------------------------------------------------------------------------------
-# Model (same steps as the stock sheets and the VOTE sheet)
+# Model: the votes and regimes come from regime_model.py, the same code the nightly job
+# runs, so the site and the saved calls can't drift apart
 # ----------------------------------------------------------------------------------
-def stock_vote(close, vix):
-    """1 = BUY, 0 = SELL for one stock, every day (AL column). Same rule as
-    regime_model.stock_signals, but the warm-up counts from the stock's own first price, so a
-    stock that started trading after the start date isn't counted as SELL before it existed."""
-    hv5 = close.pct_change().rolling(HV_DAYS).std() * np.sqrt(252) * 100       # D
-    vrp_5dma = (vix - hv5).rolling(VRP_AVG_DAYS).mean()                         # F, G
-    calm = vrp_5dma.round(10) > 0                                               # H
-    macd = np.where(calm, macd_rule(close, *MACD_LONG), macd_rule(close, *MACD_SHORT))    # S
-    rsi_ok = np.where(calm, rsi(close, RSI_LONG).round(10) > 50,
-                      rsi(close, RSI_SHORT).round(10) > 50)                     # AJ
-    vote = pd.Series(((macd == 1) & rsi_ok).astype(float), index=close.index)
-    first = close.first_valid_index()
-    if first is None:
-        return vote * np.nan
-    warmup = close.index.get_loc(first) + max(MACD_LONG[1] + MACD_LONG[2], RSI_LONG + 1)
-    vote.iloc[:warmup] = np.nan                        # not enough history yet
-    return vote
-
-
-def build_regimes(prices, vix, buckets, smooth_days):
-    votes = pd.DataFrame({t: stock_vote(prices[t], vix) for t in prices})
-    raw = pd.DataFrame({r: votes[buckets[r]].mean(axis=1) for r in REGIMES})   # G, N, U, AB
-    score = raw.rolling(smooth_days).mean()                                     # H, O, V, AC
-    ready = score.dropna().round(10)
-    winner = ready.idxmax(axis=1)                      # ties go to the first regime, like AJ
-    winner_num = winner.map({r: i + 1 for i, r in enumerate(REGIMES)}).reindex(score.index)
-    return votes, raw, score, winner_num
+stock_vote, build_regimes = rm.stock_vote, rm.build_regimes
 
 
 def lag_test(score, asset_price, window=20, max_lag=15):

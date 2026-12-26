@@ -368,6 +368,7 @@ GitHub runs them on every change to the code (`.github/workflows/tests.yml`); th
 ## Notes and known issues
 - **The Python version matches the spreadsheet exactly.** On the spreadsheet's own prices, the Python code reproduces every stock's vote, all four regime scores and the Regime Winner on every day from Dec 31, 2018 onward.
 - **The spreadsheet's VIX is frozen.** In the class template the VIX column stays at 17.44 from Oct 31, 2025 onward, and the SPWH sheet has no VIX from Apr 6, 2026. The website uses the real VIX from Yahoo, so its last year of results differs from the spreadsheet.
+- **A stock has no vote before it started trading.** The nightly machine-learning job looks back to 2005, before many of the 20 stocks existed (TSLA started trading in 2010, DOGZ in 2017). Until Dec 25, 2026 it counted those days as SELL votes; now they're left out of their group's average, as the website always did. Before about 2014 that leaves some groups with only one or two stocks. The regimes since Oct 2018 didn't change.
 - **The short MACD window is 15 days.** The spreadsheet's header says 13, but its formula averages 15 days, so the code uses 15 to match.
 
 ## Credits

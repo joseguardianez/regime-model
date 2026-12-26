@@ -58,6 +58,7 @@ MACD_SHORT = (6, 15, 4)        # N, O, Q  (stressed market). The sheet's header 
 RSI_LONG = 21                  # W..AA    (calm market)
 RSI_SHORT = 14                 # AE..AI   (stressed market)
 SMOOTH_DAYS = 19               # VOTE sheet H = average(G2:G20)
+WARMUP_DAYS = max(MACD_LONG[1] + MACD_LONG[2], RSI_LONG + 1, HV_DAYS + VRP_AVG_DAYS)  # = 35
 
 
 # %% Step 1: load prices
@@ -139,38 +140,53 @@ def macd_rule(close, fast, slow, signal):
 
 
 def stock_signals(close, vix):
-    """Every column of one stock sheet, as a table."""
-    out = pd.DataFrame(index=close.index)
-    out["close"] = close
-    out["daily_ret"] = close.pct_change()                                        # C
-    out["hv5"] = out["daily_ret"].rolling(HV_DAYS).std() * np.sqrt(252) * 100   # D
-    out["vix"] = vix                                                             # E
-    out["vrp"] = out["vix"] - out["hv5"]                                         # F
-    out["vrp_5dma"] = out["vrp"].rolling(VRP_AVG_DAYS).mean()                    # G
-    out["calm"] = (out["vrp_5dma"].round(10) > 0).astype(int)                    # H
+    """Every column of one stock sheet, as a table. `vix` is the VIX on the same days."""
+    if isinstance(vix, pd.Series):
+        vix = vix.reindex(close.index)
+    daily_ret = close.pct_change()                                               # C
+    hv5 = daily_ret.rolling(HV_DAYS).std() * np.sqrt(252) * 100                  # D
+    vrp = vix - hv5                                                              # F
+    vrp_5dma = vrp.rolling(VRP_AVG_DAYS).mean()                                  # G
+    calm = (vrp_5dma.round(10) > 0).astype(int)                                  # H
 
-    out["macd_long"] = macd_rule(close, *MACD_LONG)                              # M
-    out["macd_short"] = macd_rule(close, *MACD_SHORT)                            # R
-    out["macd"] = np.where(out["calm"] == 1, out["macd_long"], out["macd_short"])  # S
+    macd_long = macd_rule(close, *MACD_LONG)                                     # M
+    macd_short = macd_rule(close, *MACD_SHORT)                                   # R
+    macd = np.where(calm == 1, macd_long, macd_short)                            # S
 
-    out["rsi_long"] = (rsi(close, RSI_LONG).round(10) > 50).astype(int)          # AA
-    out["rsi_short"] = (rsi(close, RSI_SHORT).round(10) > 50).astype(int)        # AI
-    out["rsi"] = np.where(out["calm"] == 1, out["rsi_long"], out["rsi_short"])     # AJ
+    rsi_long = (rsi(close, RSI_LONG).round(10) > 50).astype(int)                 # AA
+    rsi_short = (rsi(close, RSI_SHORT).round(10) > 50).astype(int)               # AI
+    rsi_ok = np.where(calm == 1, rsi_long, rsi_short)                            # AJ
 
-    out["vote"] = ((out["macd"] == 1) & (out["rsi"] == 1)).astype(int)           # AK / AL
+    vote = ((macd == 1) & (rsi_ok == 1)).astype(float)                           # AK / AL
+    # Blank out the warm-up: the first days of the stock's own prices, before every window
+    # has enough history. Counted from its first price, so a stock that started trading
+    # after the start date is blank (not SELL) before it existed.
+    first = close.first_valid_index()
+    vote[:len(vote) if first is None else close.index.get_loc(first) + WARMUP_DAYS] = np.nan
 
-    # Blank out the warm-up days, before every window has enough history
-    warmup = max(MACD_LONG[1] + MACD_LONG[2], RSI_LONG + 1, HV_DAYS + VRP_AVG_DAYS)
-    out.loc[out.index[:warmup], "vote"] = np.nan
-    return out
+    return pd.DataFrame({
+        "close": close, "daily_ret": daily_ret, "hv5": hv5, "vix": vix, "vrp": vrp,
+        "vrp_5dma": vrp_5dma, "calm": calm, "macd_long": macd_long, "macd_short": macd_short,
+        "macd": macd, "rsi_long": rsi_long, "rsi_short": rsi_short, "rsi": rsi_ok, "vote": vote},
+        index=close.index)
+
+
+def stock_vote(close, vix):
+    """1 = BUY, 0 = SELL for one stock, every day (column AL); blank during its warm-up."""
+    return stock_signals(close, vix)["vote"]
 
 
 # %% Step 3-5: regimes
-def build_regimes(prices, vix):
-    votes = pd.DataFrame({t: stock_signals(prices[t], vix[t])["vote"] for t in prices})
-
-    raw = pd.DataFrame({r: votes[BUCKETS[r]].mean(axis=1) for r in REGIMES})       # G, N, U, AB
-    score = raw.rolling(SMOOTH_DAYS).mean()                                          # H, O, V, AC
+def build_regimes(prices, vix, buckets=None, smooth_days=SMOOTH_DAYS):
+    """Votes, raw %, smoothed scores and the Regime Winner (1-4). `vix` is one VIX series
+    for every stock, or a table with a column per stock. The website passes its own
+    buckets and smoothing; the defaults are the ones at the top of this file."""
+    buckets = buckets or BUCKETS
+    per_stock = isinstance(vix, pd.DataFrame)
+    votes = pd.DataFrame({t: stock_vote(prices[t], vix[t] if per_stock else vix)
+                          for t in prices})
+    raw = pd.DataFrame({r: votes[buckets[r]].mean(axis=1) for r in REGIMES})       # G, N, U, AB
+    score = raw.rolling(smooth_days).mean()                                          # H, O, V, AC
     ready = score.dropna().round(10)           # skip warm-up days; round so exact ties stay ties
     winner = ready.idxmax(axis=1)              # first max wins ties, like the IF chain in AJ
     winner_num = winner.map({r: i + 1 for i, r in enumerate(REGIMES)}).reindex(score.index)

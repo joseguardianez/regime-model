@@ -354,7 +354,7 @@ python regime_model.py --source excel --file "your_workbook.xlsx"
 
 ## Tests
 The `tests/` folder checks the code every time it changes, with no internet: Yahoo Finance is replaced by made-up prices that are the same every run. It checks that:
-- the website and the daily job call the same regime on every day (they're separate code, so this catches one changing without the other),
+- the website (one VIX series, its own buckets) and the daily job (a VIX column per stock) call the same regime on every day, and a stock has no vote before it started trading,
 - ties go to the first regime like the spreadsheet, trades happen a day after the signal (no peeking), and the lead/lag test finds a delay it was given,
 - holdings typed into My portfolio survive the trip through the page link,
 - the regime log never rewrites a saved day, and the saved-price file is judged fresh or stale on the right days,

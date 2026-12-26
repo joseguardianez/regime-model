@@ -87,7 +87,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for f in tracker.csv status.json macro_data.csv levels_history.csv gex_history.csv \
+          for f in tracker.csv status.json regime_log.csv macro_data.csv levels_history.csv gex_history.csv \
                    cboe_data.csv oecd_data.csv fred_extra.csv ml_all.json ml_live.csv \
                    research/ml_dataset.csv.gz research/ml_dataset_members.json; do
             if [ -f "$f" ]; then git add "$f"; fi

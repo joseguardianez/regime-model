@@ -56,6 +56,22 @@ def test_call_runs_find_each_change():
     assert runs[-1]["replaced"] is None
 
 
+def test_grading_a_call():
+    """A call is right when its group's stocks beat the other groups' while it stood, with
+    equal money in each stock from the close it was saved to the close it changed."""
+    days = pd.bdate_range("2026-12-01", periods=4)
+    px = pd.DataFrame({"A1": [10, 11, 12, 13], "A2": [20, 20, 20, 30],    # A: +30%, +50%
+                       "B1": [10, 10, 10, 20], "B2": [10, 10, 10, 10],    # B: +100%, 0%
+                       "C1": [None, 10, 10, 10]}, index=days, dtype=float)  # C1 starts later
+    groups = {"A": ["A1", "A2"], "B": ["B1", "B2"], "C": ["C1"]}
+    rets = start_tab.group_returns(px, groups, days[0], days[3])
+    assert list(rets.index) == ["B", "A"] + ["C"] and rets["A"] == pytest.approx(0.4)
+    assert pd.isna(rets["C"])                    # no price at the start: nothing to grade
+    assert start_tab.grade_call(px, groups, "B", days[0], days[3])["Right?"] == "Yes"
+    graded = start_tab.grade_call(px, groups, "A", days[0], days[3])
+    assert graded == {"Right?": "No", "Best group": "B +50.0%", "Called group": "+40.0% (2nd of 3)"}
+
+
 def test_regime_log_keeps_the_first_call(tmp_path, monkeypatch):
     """A day already in regime_log.csv is never rewritten, and late days sort into place."""
     import daily

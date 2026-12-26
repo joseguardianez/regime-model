@@ -14,7 +14,7 @@ This project estimates which economic regime the market is pricing in, from the 
 
 1. **Open the link.** Go to **https://jose-regime-model.streamlit.app** in any browser, on a computer or a phone. You don't need an account.
 2. **Wake it up if it's asleep.** Free Streamlit apps go to sleep after 12 hours with no visitors. If you see *"This app has gone to sleep due to inactivity"*, click **"Yes, get this app back up!"** and wait about a minute while it starts. Anyone can do this, not just the owner.
-3. **Start on Start here.** The first tab shows today's regime, what the model does, what the testing found (including what didn't work), the live paper-trading record and every regime change since the daily job started saving its call. The site reads prices the daily job saved after the last market close, so it opens in a few seconds. If that file is missing or out of date, it downloads from Yahoo Finance instead, which takes 20–30 seconds.
+3. **Start on Start here.** The first tab shows today's regime, what the model does, what the testing found (including what didn't work), the live paper-trading record and every regime change since the daily job started saving its call, each graded on whether the called group's stocks did best while it stood. The site reads prices the daily job saved after the last market close, so it opens in a few seconds. If that file is missing or out of date, it downloads from Yahoo Finance instead, which takes 20–30 seconds.
 4. **Read the current regime.** Click **Regime model**. The top row shows the **Current regime** and each regime's score from 0 to 1. A score is the share of that regime's stocks voting buy, averaged over 19 days. The small green or red number shows how much it changed over the past week.
 5. **Explore the main chart.**
    - Hover over any date to see all four regime scores and the outside asset's price.
@@ -134,15 +134,17 @@ The best version is chosen using **2010-2018 only** and then graded on **2019 on
 
 Each January the tree models tune themselves on the two years before (three model sizes, then they leave out any group of inputs that made those years worse). Every bucket choice is combined with every sizing choice (16 setups), plus a version that each month switches to whichever setup did best over the past 2 years. Each input group's value is measured by scrambling it on the years the model never saw.
 
-What came out (Dec 2026 run, 2015 onward):
+What came out (Dec 25, 2026 run, 2015 onward):
 
 | | Sharpe | Worst drop |
 |---|---|---|
-| All 4 buckets, sized by the volatility forecast (the **ML model** the site uses) | 0.91 | −20% |
-| All 4 buckets equally, always invested | 0.89 | −30% |
-| Buy & hold QQQ | 0.75 | −35% |
-| Self-picking (best setup of the last 2 years; the tree models vary a little between runs) | 0.45–0.59 | −40 to −44% |
-| Lab's optimized pick (Tracker rules; 2019+ only: 0.43) | 0.67 | −26% |
+| All 4 buckets, sized by the volatility forecast (the **ML model** the site uses) | 0.93 | −20% |
+| All 4 buckets equally, always invested | 0.90 | −30% |
+| Buy & hold QQQ | 0.76 | −35% |
+| Self-picking (best setup of the last 2 years; the tree models vary a little between runs) | 0.82 | −23% |
+| Lab's optimized pick (Tracker rules; 2019+ only: 0.44) | 0.68 | −26% |
+
+Self-picking used to score 0.45–0.59 with drops of 40–44%. It improved after the Dec 25 fix that stopped counting stocks as SELL before they started trading (see Notes); the other rows didn't change.
 
 Rotating between buckets with either model did worse than holding all 4, and timing with return forecasts didn't help; what held up was sizing by forecast volatility. The inputs that helped most were market trend (QQQ and the buckets' own recent returns and distance from their highs), VIX term structure and the credit and growth ratios. Your 20-stock regime vote, bucket momentum, the OECD quad, options expiration and the Cboe strategy indexes added nothing. The crash gauge (logistic regression on VIX, VIX/VIX3M, credit, QQQ's distance from its high, QQQ volatility, the correlation composite and VVIX) scores 0.61 (0.5 = coin flip), about the same as VIX alone; the boosted trees on every input scored 0.55. The setup was chosen after seeing these years, so `ml_live.csv`, which records what the model says each night, is the clean test from here on.
 

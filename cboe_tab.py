@@ -56,9 +56,18 @@ def regime_runs(winner_num):
 
 
 def shade_regimes(fig, winner_num, colors, regimes, opacity=0.13):
-    for x0, x1, q in regime_runs(winner_num):
-        fig.add_vrect(x0=x0, x1=x1, fillcolor=colors[regimes[q - 1]], opacity=opacity,
-                      line_width=0, layer="below")
+    """Shade each stretch of the same regime. The first stretch goes in with add_vrect and the
+    rest are copies of it added all at once: adding ~100 one by one is slow, because each
+    add_vrect re-checks every shape already on the chart."""
+    runs = regime_runs(winner_num)
+    if not runs:
+        return
+    x0, x1, q = runs[0]
+    fig.add_vrect(x0=x0, x1=x1, fillcolor=colors[regimes[q - 1]], opacity=opacity,
+                  line_width=0, layer="below")
+    first = fig.layout.shapes[-1].to_plotly_json()
+    rest = [dict(first, x0=a, x1=b, fillcolor=colors[regimes[k - 1]]) for a, b, k in runs[1:]]
+    fig.update_layout(shapes=list(fig.layout.shapes) + rest)
 
 
 def render(winner_num, asset_px, sig_asset, lead_lag, lag_verdict, colors, regimes):

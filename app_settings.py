@@ -21,14 +21,6 @@ COLORS = {"Disinflation": "#2a7de1", "Reflation": "#2ca02c",
 # Macro quad calendar from ETF_Bucketing.xlsm (kept in lab.py so the daily job can use it too)
 QUAD_RUNS, QUAD_START = lab.QUAD_RUNS, lab.QUAD_START
 
-# Indicator windows (same as the spreadsheet)
-HV_DAYS = 5                    # D: HV-5
-VRP_AVG_DAYS = 5               # G: VRP 5DMA
-MACD_LONG = (12, 26, 9)        # I, J, L  (calm market)
-MACD_SHORT = (6, 15, 4)        # N, O, Q  (stressed market; the sheet's O formula averages 15 days)
-RSI_LONG = 21                  # W..AA    (calm market)
-RSI_SHORT = 14                 # AE..AI   (stressed market)
-
 # Warning signals. "ratio" signals warn when the ratio is lower than it was `lookback` days ago.
 SIGNALS = {
     "Contango (VIX / VIX3M)": dict(

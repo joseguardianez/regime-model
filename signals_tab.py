@@ -8,7 +8,8 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 import cboe_tab
-from app_calc import compute_signal, forward_returns, lag_verdict, lead_lag
+from app_calc import compute_signal, forward_returns, lag_verdict
+from app_data import cached_lead_lag as lead_lag
 from app_data import load_signal_prices
 from app_settings import COLORS, REGIMES, SIGNALS
 from app_ui import yahoo_url

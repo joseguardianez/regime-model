@@ -13,7 +13,7 @@ import data_sources as ds
 import lab
 import price_cache
 import site_cache
-from app_calc import compute_signal, quad_for_dates, stock_vote
+from app_calc import build_regimes, compute_signal, lead_lag, quad_for_dates, stock_vote
 from app_settings import DEFAULT_START, QUAD_START, REGIMES, SIGNALS
 
 
@@ -55,6 +55,19 @@ def load_asset(ticker, start):
     return pd.Series(dtype=float, name=ticker)
 
 
+@st.cache_data(ttl=6 * 60 * 60, show_spinner=False)
+def regimes(prices, vix, bucket_items, smooth_days):
+    """build_regimes, cached: every click on the page reruns it, and the answer only changes
+    when the prices, buckets or smoothing do. bucket_items: ((regime, (tickers...)), ...)."""
+    return build_regimes(prices, vix, {r: list(t) for r, t in bucket_items}, smooth_days)
+
+
+@st.cache_data(ttl=6 * 60 * 60, show_spinner=False, max_entries=500)
+def cached_lead_lag(risk_on, asset, window=20, max_shift=30):
+    """app_calc.lead_lag, cached: the Signals tab runs it about 20 times on every click."""
+    return lead_lag(risk_on, asset, window, max_shift)
+
+
 @st.cache_data(ttl=6 * 60 * 60, show_spinner="Downloading warning-signal data...")
 def load_signal_prices(tickers, start):
     """Closing prices for the warning-signal tickers. Cached for 6 hours."""
@@ -90,8 +103,20 @@ def load_gex():
 
 @st.cache_data(ttl=24 * 60 * 60, show_spinner=False)
 def load_macro_inputs():
-    """GDP and CPI from FRED; if FRED can't be reached, the saved copy in the repo.
+    """GDP and CPI: the copy the daily job saves every evening (macro_data.csv), or FRED if
+    that copy is missing or older than the release schedule allows. FRED often doesn't
+    answer cloud servers, and waiting for it made the Macro tab take ~40 seconds to open.
     Returns (gdp, cpi, note)."""
+    try:
+        gdp, cpi = lab.saved_macro()
+        today = pd.Timestamp.today()
+        # CPI comes out monthly about 2 weeks after the month; GDP quarterly, a month after
+        if (today - cpi.index[-1]).days <= 80 and (today - gdp.index[-1]).days <= 220:
+            return gdp, cpi, (f"GDP and CPI as saved by the daily job (CPI through "
+                              f"{cpi.index[-1]:%b %Y}, GDP through "
+                              f"Q{(gdp.index[-1].month - 1) // 3 + 1} {gdp.index[-1].year}).")
+    except Exception:
+        pass
     try:
         return lab.fetch_fred("GDPC1"), lab.fetch_fred("CPIAUCSL"), ""
     except Exception as err:

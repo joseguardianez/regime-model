@@ -5,27 +5,18 @@ import numpy as np
 import pandas as pd
 
 import lab
-from app_settings import HV_DAYS, MACD_LONG, MACD_SHORT, REGIMES, RSI_LONG, RSI_SHORT, VRP_AVG_DAYS
+from app_settings import REGIMES
+from regime_model import (HV_DAYS, MACD_LONG, MACD_SHORT, RSI_LONG, RSI_SHORT,  # same windows
+                          VRP_AVG_DAYS, macd_rule, rsi)                       # and math as the job
 
 
 # ----------------------------------------------------------------------------------
 # Model (same steps as the stock sheets and the VOTE sheet)
 # ----------------------------------------------------------------------------------
-def rsi(close, days):
-    change = close.diff()                             # T / AB
-    gain = change.clip(lower=0)                       # U / AC
-    loss = (-change).clip(lower=0)                    # V / AD
-    rs = gain.rolling(days).mean() / loss.rolling(days).mean()   # W/X, AE/AF
-    return 100 - 100 / (1 + rs)                       # Z / AH
-
-
-def macd_rule(close, fast, slow, signal):
-    line = close.rolling(fast).mean() - close.rolling(slow).mean()   # K / P
-    return (line.rolling(signal).mean().round(10) > 0).astype(int)   # M / R
-
-
 def stock_vote(close, vix):
-    """1 = BUY, 0 = SELL for one stock, every day (AL column)."""
+    """1 = BUY, 0 = SELL for one stock, every day (AL column). Same rule as
+    regime_model.stock_signals, but the warm-up counts from the stock's own first price, so a
+    stock that started trading after the start date isn't counted as SELL before it existed."""
     hv5 = close.pct_change().rolling(HV_DAYS).std() * np.sqrt(252) * 100       # D
     vrp_5dma = (vix - hv5).rolling(VRP_AVG_DAYS).mean()                         # F, G
     calm = vrp_5dma.round(10) > 0                                               # H

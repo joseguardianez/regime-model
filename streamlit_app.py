@@ -72,9 +72,10 @@ import signals_tab  # noqa: E402
 import site_cache  # noqa: E402
 import start_tab  # noqa: E402
 import tracker_tab  # noqa: E402
-from app_calc import build_regimes, lag_verdict, lead_lag  # noqa: E402
+from app_calc import lag_verdict  # noqa: E402
+from app_data import cached_lead_lag as lead_lag  # noqa: E402
 from app_data import (load_asset, load_macro_inputs, load_prices, rank_tickers,  # noqa: E402
-                      signal_flags)
+                      regimes, signal_flags)
 from app_settings import (COLORS, DEFAULT_BUCKETS, DEFAULT_OUTSIDE, DEFAULT_START,  # noqa: E402
                           REGIMES, SIGNALS)
 from app_ui import (add_compare, dataframe_pinned, drop_bucket_params, parse_tickers,  # noqa: E402
@@ -174,7 +175,9 @@ if any(len(buckets[r]) == 0 for r in REGIMES):
 stocks = sorted({t for names in buckets.values() for t in names})
 prices = prices_all[stocks].dropna(how="all")
 outside = pd.DataFrame({t: outside_data[t] for t in outside_assets}, index=prices.index)
-votes, raw, score, winner_num = build_regimes(prices, vix.reindex(prices.index), buckets, smooth_days)
+bucket_items = tuple((r, tuple(buckets[r])) for r in REGIMES)
+votes, raw, score, winner_num = regimes(prices, vix.reindex(prices.index), bucket_items,
+                                        smooth_days)
 last = winner_num.last_valid_index()
 st.caption(f"Data through {last.date()} · Yahoo Finance · " +
            ("saved after each market close" if site_cache.saved_prices() is not None

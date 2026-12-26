@@ -314,7 +314,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `start_tab.py` | The Start here tab: today's regime, what the testing found, the live record and the log of regime changes. |
 | `price_cache.py` / `site_cache.py` / `build_cache.py` | Saved prices so the site loads fast: the daily job builds one file of prices since 2005 and uploads it to the repo's `data-cache` release; the site reads it and falls back to Yahoo if it's missing or old. |
 | `lab.py` | The Lab tab's research: expiration calendar, gamma, GDP/CPI quad, version 2 of the model and the optimizer. |
-| `macro_data.csv` | Saved copy of real GDP and CPI from FRED, used if FRED can't be reached. The daily job refreshes it. |
+| `macro_data.csv` | Real GDP and CPI, refreshed by the daily job every evening. The site reads this copy and only asks FRED when it's out of date, since FRED often doesn't answer cloud servers. |
 | `cboe.py` / `cboe_tab.py` | Cboe options signals: the class Tactical flows, the correlation composite, the early warning, and their part of the Warning signals tab. |
 | `macro_lab.py` / `macro_tab.py` | The Macro tab: class 137A quads, the build-your-own-GDP mix, the Monte Carlo forecast and the top-down vs bottom-up comparison. |
 | `portfolio_tab.py` | The My portfolio tab: runs the model on holdings you type in (kept only in the page link). |

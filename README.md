@@ -321,6 +321,7 @@ These results come from the spreadsheet version, Oct 12, 2018 – Nov 6, 2026.
 | `macro_lab.py` / `macro_tab.py` | The Macro tab: class 137A quads, the build-your-own-GDP mix, the Monte Carlo forecast and the top-down vs bottom-up comparison. |
 | `portfolio_tab.py` | The My portfolio tab: runs the model on holdings you type in (kept only in the page link). |
 | `ml_lab.py` / `ml_tab.py` | ML everything: the nightly table of every signal, the walk-forward models, what each input is worth, and Lab section 6. Results in `ml_all.json`, nightly picks in `ml_live.csv`. |
+| `validation.py` | Statistical checks: 95% ranges for Sharpe and worst drop from a block bootstrap, the biggest drops, a luck bar for trying many setups, and how many live calls it takes to beat chance. The nightly job runs them and Start here shows them. |
 | `data_sources.py` | Downloads the Cboe, OECD and FRED data into `cboe_data.csv`, `oecd_data.csv` and `fred_extra.csv` (run by the daily job). |
 | `daily.py` | The daily job: refreshes the economic data, updates the paper tracker, writes alerts, and each morning builds the pre-market plan. |
 | `options_lab.py` | Options math: option chains, implied volatility, dealer gamma, flip and walls, surfaces, volume profile and the plan text. |
@@ -357,6 +358,7 @@ The `tests/` folder checks the code every time it changes, with no internet: Yah
 - the website (one VIX series, its own buckets) and the daily job (a VIX column per stock) call the same regime on every day, and a stock has no vote before it started trading,
 - ties go to the first regime like the spreadsheet, trades happen a day after the signal (no peeking), and the lead/lag test finds a delay it was given,
 - holdings typed into My portfolio survive the trip through the page link,
+- the statistical checks give known answers (a strategy against itself has no gap, a 95% range covers the true Sharpe about 95% of the time),
 - the regime log never rewrites a saved day, and the saved-price file is judged fresh or stale on the right days,
 - every tab and sub-tab opens without errors and shows its sections, and the sidebar and Add tickers buttons work.
 

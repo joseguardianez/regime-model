@@ -33,6 +33,7 @@ import data_sources as ds
 import lab
 import macro_lab as ml_macro
 import regime_model as rm
+import validation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS_FILE = os.path.join(HERE, "ml_all.json")
@@ -585,6 +586,7 @@ def fit_all(data, members, fast=False, seed=0):
     start = f"{FIRST_YEAR}-01-01"
     select_from = f"{FIRST_YEAR + 2}-01-01"      # needs two years of out-of-sample results
     curves, logs, imps, today, live, cand_stats, picks_hist = {}, {}, {}, {}, [], {}, {}
+    checks = {}
     for s, label in SOURCES.items():
         br = data[[f"{s}|ret|{r}" for r in REGIMES]].copy()
         br.columns = REGIMES
@@ -653,6 +655,22 @@ def fit_all(data, members, fast=False, seed=0):
                                            "past 2 years", "Per year": sp["Per year"],
                                   "Sharpe": sp["Sharpe"], "Worst drop": sp["Worst drop"],
                                   "Months picked": None})
+        # ---- How sure can we be? (validation.py) -----------------------------------------
+        span = slice(select_from, None)
+        simple = "All 4 buckets equally · Vol target (last 20 days)"
+        vs_ew = validation.compare(model.loc[span], ew.loc[span], cash)
+        sharpes = {k: v["Sharpe"] for k, v in st_all.items() if np.isfinite(v["Sharpe"])}
+        plain = st_all["All 4 buckets equally · Always fully invested"]["Sharpe"]
+        checks[label] = {
+            "model": FINAL, "simple": simple,
+            "model_vs_equal": vs_ew,
+            "simple_vs_equal": validation.compare(combo[simple].loc[span], ew.loc[span], cash),
+            "selfpick_vs_equal": validation.compare(final.loc[span], ew.loc[span], cash),
+            "drops": {"model": validation.drawdowns(model.loc[span]),
+                      "equal": validation.drawdowns(ew.loc[span])},
+            "tried": combo.shape[1], "best_setup": max(sharpes, key=sharpes.get),
+            "best_gap": max(sharpes.values()) - plain,
+            "luck_bar": validation.luck_bar(combo.shape[1] - 1, vs_ew["sharpe_gap_sd"])}
         monthly = choice.dropna().groupby(choice.dropna().index.to_period("M")).first()
         picks_hist[label] = {str(k): v for k, v in monthly.items()}
         # ---- Today ---------------------------------------------------------------------
@@ -736,7 +754,7 @@ def fit_all(data, members, fast=False, seed=0):
                     "gauge": FINAL_GAUGE, "base_rate": float(crash[oos].mean()),
                     "history": {"dates": [f"{d:%Y-%m-%d}" for d in hist.index[::5]],
                                 "prob": [round(float(v), 3) for v in hist.iloc[::5]]}},
-        "today": today, "groups": GROUP_INFO, "live": live,
+        "today": today, "groups": GROUP_INFO, "live": live, "validation": checks,
     }
 
 

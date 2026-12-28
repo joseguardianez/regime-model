@@ -134,17 +134,23 @@ The best version is chosen using **2010-2018 only** and then graded on **2019 on
 
 Each January the tree models tune themselves on the two years before (three model sizes, then they leave out any group of inputs that made those years worse). Every bucket choice is combined with every sizing choice (16 setups), plus a version that each month switches to whichever setup did best over the past 2 years. Each input group's value is measured by scrambling it on the years the model never saw.
 
-What came out (Dec 25, 2026 run, 2015 onward):
+What came out (Dec 27, 2026 run, 2015 onward):
 
 | | Sharpe | Worst drop |
 |---|---|---|
 | All 4 buckets, sized by the volatility forecast (the **ML model** the site uses) | 0.93 | −20% |
 | All 4 buckets equally, always invested | 0.90 | −30% |
 | Buy & hold QQQ | 0.76 | −35% |
-| Self-picking (best setup of the last 2 years; the tree models vary a little between runs) | 0.82 | −23% |
+| Self-picking (best setup of the last 2 years; the tree models vary between runs) | 0.77–0.82 | −23% |
 | Lab's optimized pick (Tracker rules; 2019+ only: 0.44) | 0.68 | −26% |
 
 Self-picking used to score 0.45–0.59 with drops of 40–44%. It improved after the Dec 25 fix that stopped counting stocks as SELL before they started trading (see Notes); the other rows didn't change.
+
+**How sure can we be?** `validation.py` reruns the comparison on 2,000 alternative histories built from random one-month blocks of the real days since 2015, with every strategy on the same days:
+- **The Sharpe gain from volatility sizing is noise.** 0.93 vs 0.90: the gap's 95% range runs from −0.10 to +0.16, and sizing came out ahead in only 57% of the alternative histories.
+- **The smaller worst drop mostly holds up, but rests on one crash.** Sizing had the smaller worst drop (20% vs 30%) in 85% of the alternative histories. In the real history the whole gap is Feb–Mar 2020; in 2018 and 2022 the two fell about the same (−19% vs −18%, −17% vs −17%).
+- **The machine learning isn't what does it.** A plain rule using only the last 20 days' volatility scored a Sharpe of 0.91 with a worst drop of 18%.
+- **Trying many setups flatters the best one.** With 16 setups tried, luck alone would put the best about 0.12 Sharpe ahead of equal weight; the best was 0.03 ahead.
 
 Rotating between buckets with either model did worse than holding all 4, and timing with return forecasts didn't help; what held up was sizing by forecast volatility. The inputs that helped most were market trend (QQQ and the buckets' own recent returns and distance from their highs), VIX term structure and the credit and growth ratios. Your 20-stock regime vote, bucket momentum, the OECD quad, options expiration and the Cboe strategy indexes added nothing. The crash gauge (logistic regression on VIX, VIX/VIX3M, credit, QQQ's distance from its high, QQQ volatility, the correlation composite and VVIX) scores 0.61 (0.5 = coin flip), about the same as VIX alone; the boosted trees on every input scored 0.55. The setup was chosen after seeing these years, so `ml_live.csv`, which records what the model says each night, is the clean test from here on.
 
